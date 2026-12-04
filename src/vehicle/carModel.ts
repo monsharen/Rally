@@ -1,90 +1,102 @@
-import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, TorusGeometry, type Material } from 'three';
+import { Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, MultiplyBlending, PlaneGeometry, TextureLoader, type Object3D } from 'three';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Car } from './car';
 
 /** Render layer for the car, so it can be drawn after (and unaffected by) the world's motion blur. */
 export const CAR_LAYER = 1;
 
 /**
- * Placeholder car built from primitives: enough exterior for the chase camera and enough
- * interior (dash, pillars, roof, wheel, wipers, bonnet) to frame the cockpit view.
- * To be replaced by a real model; the origin is the centre of mass, -Z forward.
+ * The car you see: "Ferrari 458 Italia" by vicent091036 (via the three.js examples), a full
+ * exterior and interior with separate wheels and steering wheel.
+ *
+ * The model is in metres with its nose towards -Z, like the physics body. It is shifted so its
+ * wheels sit where the physics wheels are, and each wheel then follows its own suspension,
+ * steering angle and spin.
  */
+
+/** Model-space point that sits at the physics body's origin (centre of mass). */
+const MODEL_ORIGIN = { y: 0.36 + (Car.TRAVEL - Car.STATIC_COMPRESSION), z: 0.225 };
+/** Driver's eye point, relative to the physics body. */
+export const DRIVER_EYE = { x: -0.35, y: 1.02 - MODEL_ORIGIN.y, z: 0.12 - MODEL_ORIGIN.z };
+// Physics wheel order is FL, FR, RL, RR.
+const WHEEL_NODES = ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'];
+
 export class CarModel {
   readonly group = new Group();
-  private wheelPivots: Group[] = [];
-  private wheelMeshes: Mesh[] = [];
-  private steeringWheel: Group;
+  private wheels: { node: Object3D; baseY: number }[] = [];
+  private steeringWheel: Object3D | null = null;
 
-  constructor(private car: Car) {
-    const paint = new MeshStandardMaterial({ color: 0x8d9290, roughness: 0.4, metalness: 0.1 });
-    const dark = new MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.85 });
-    const trim = new MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6 });
-    const tyre = new MeshStandardMaterial({ color: 0x111111, roughness: 0.95 });
+  private constructor(private car: Car) {}
 
-    const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: Material, rx = 0, rz = 0) => {
-      const m = new Mesh(new BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z);
-      m.rotation.set(rx, 0, rz);
-      this.group.add(m);
-      return m;
-    };
+  static async load(car: Car): Promise<CarModel> {
+    const base = import.meta.env.BASE_URL;
+    const draco = new DRACOLoader().setDecoderPath(`${base}draco/`);
+    const gltf = await new GLTFLoader().setDRACOLoader(draco).loadAsync(`${base}models/ferrari.glb`);
+    draco.dispose();
+    const self = new CarModel(car);
+    const model = gltf.scene;
+    model.position.set(0, -MODEL_ORIGIN.y, -MODEL_ORIGIN.z);
 
-    // Exterior shell.
-    box(1.76, 0.5, 4.1, 0, 0.02, 0, paint); // lower body
-    box(1.6, 0.06, 1.25, 0, 0.2, -1.42, paint, 0.12); // bonnet
-    box(1.5, 0.05, 1.7, 0, 1.0, 0.45, paint); // roof
-    box(1.6, 0.32, 0.75, 0, 0.42, 1.65, paint); // boot
-    box(1.5, 0.05, 0.4, 0, 0.82, 1.9, dark); // rear wing
-    for (const s of [-1, 1]) {
-      box(0.07, 0.72, 0.09, s * 0.74, 0.66, -0.52, trim, 0.72); // A pillar
-      box(0.07, 0.62, 0.1, s * 0.76, 0.68, 0.5, trim); // B pillar
-      box(0.07, 0.68, 0.1, s * 0.75, 0.68, 1.3, trim, -0.45); // C pillar
-      box(0.06, 0.42, 1.9, s * 0.83, 0.3, 0.35, paint); // door upper
-      box(0.2, 0.1, 0.12, s * 0.95, 0.5, -0.62, dark); // mirror
+    const paint = new MeshPhysicalMaterial({ color: new Color(0x9c0b10), metalness: 0.9, roughness: 0.45, clearcoat: 1, clearcoatRoughness: 0.04 });
+    const metal = new MeshStandardMaterial({ color: 0xcfd2d6, metalness: 1, roughness: 0.35 });
+    // Tinted from outside; invisible from the driver's seat (back faces are not drawn).
+    const glass = new MeshStandardMaterial({ color: 0x0c1014, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.38 });
+    const named = (name: string) => model.getObjectByName(name) as Mesh | undefined;
+    const body = named('body');
+    if (body) body.material = paint;
+    const windows = named('glass');
+    if (windows) windows.material = glass;
+    for (const name of ['rim_fl', 'rim_fr', 'rim_rl', 'rim_rr']) {
+      const rim = named(name);
+      if (rim) rim.material = metal;
     }
 
-    // Interior.
-    box(1.56, 0.1, 0.55, 0, 0.38, -0.62, dark); // dash top
-    box(1.56, 0.3, 0.12, 0, 0.26, -0.36, dark); // dash face
-    box(0.32, 0.07, 0.2, -0.37, 0.45, -0.5, dark); // instrument hood
-    box(0.62, 0.014, 0.022, -0.3, 0.45, -0.88, dark, 0, 0.09); // wipers
-    box(0.62, 0.014, 0.022, 0.34, 0.45, -0.88, dark, 0, 0.09);
-    box(1.46, 0.02, 1.66, 0, 0.965, 0.45, dark); // headliner
+    // The cabin gets full sky light with nothing to shade it, which washes it out; a real cabin
+    // sits in the shadow of the roof and doors, so darken its surfaces.
+    const cabin = new Set(['trim', 'plastic_gray', 'leather', 'interior_light', 'interior_dark', 'carpet', 'carbon_fibre_trim', 'carbon_fibre', 'metal']);
+    const dimmed = new Set<unknown>();
+    model.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh || !(cabin.has(mesh.name) || mesh.name.startsWith('steering_'))) return;
+      const mat = mesh.material as MeshStandardMaterial;
+      if (dimmed.has(mat)) return;
+      dimmed.add(mat);
+      mat.color.multiplyScalar(0.3);
+      mat.envMapIntensity = 0.25;
+    });
 
-    this.steeringWheel = new Group();
-    const rim = new Mesh(new TorusGeometry(0.165, 0.018, 8, 24), dark);
-    const spoke = new Mesh(new BoxGeometry(0.31, 0.035, 0.02), trim);
-    this.steeringWheel.add(rim, spoke);
-    const column = new Group();
-    column.position.set(-0.37, 0.4, -0.22);
-    column.rotation.x = -0.35;
-    column.add(this.steeringWheel);
-    this.group.add(column);
-
-    // Wheels.
-    const wheelGeo = new CylinderGeometry(Car.WHEEL_RADIUS, Car.WHEEL_RADIUS, 0.22, 20);
-    wheelGeo.rotateZ(Math.PI / 2);
-    const hubGeo = new BoxGeometry(0.24, 0.36, 0.08);
-    for (const w of car.wheels) {
-      const pivot = new Group();
-      const mesh = new Mesh(wheelGeo, tyre);
-      mesh.add(new Mesh(hubGeo, trim));
-      pivot.add(mesh);
-      pivot.position.copy(w.mount);
-      this.group.add(pivot);
-      this.wheelPivots.push(pivot);
-      this.wheelMeshes.push(mesh);
+    for (const name of WHEEL_NODES) {
+      const node = model.getObjectByName(name);
+      if (!node) throw new Error(`Car model is missing ${name}`);
+      node.rotation.order = 'YXZ'; // steer, then spin
+      self.wheels.push({ node, baseY: node.position.y });
     }
+    self.steeringWheel = model.getObjectByName('steering_wheel') ?? null;
 
-    this.group.traverse((o) => o.layers.set(CAR_LAYER));
+    // Soft contact shadow under the car.
+    const shadowMap = await new TextureLoader().loadAsync(`${base}models/ferrari_ao.png`);
+    const shadow = new Mesh(
+      new PlaneGeometry(0.655 * 4, 1.3 * 4),
+      new MeshBasicMaterial({ map: shadowMap, blending: MultiplyBlending, toneMapped: false, transparent: true, premultipliedAlpha: true, depthWrite: false }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.01;
+    shadow.renderOrder = -1;
+    model.add(shadow);
+
+    self.group.add(model);
+    self.group.traverse((o) => o.layers.set(CAR_LAYER));
+    return self;
   }
 
   update(steerInput: number): void {
     this.car.wheels.forEach((w, i) => {
-      this.wheelPivots[i].position.y = w.mount.y - (Car.TRAVEL - w.compression);
-      this.wheelPivots[i].rotation.y = w.steer;
-      this.wheelMeshes[i].rotation.x = -w.spin;
+      const { node, baseY } = this.wheels[i];
+      node.position.y = baseY + (w.compression - Car.STATIC_COMPRESSION);
+      node.rotation.y = w.steer;
+      node.rotation.x = -w.spin;
     });
-    this.steeringWheel.rotation.z = -steerInput * 2.2;
+    if (this.steeringWheel) this.steeringWheel.rotation.z = -steerInput * 2.2;
   }
 }

@@ -9,7 +9,7 @@ import type { DriverInput } from '../core/input';
 
 const MASS = 1230;
 const INERTIA = { x: 1850, y: 2050, z: 520 }; // pitch, yaw, roll (kg m^2)
-const WHEEL_RADIUS = 0.33;
+const WHEEL_RADIUS = 0.36;
 const WHEEL_INERTIA = 1.6;
 const TRAVEL = 0.25;
 const RAY_UP = 0.15; // extra ray length above the mount, to measure bump-stop compression
@@ -76,6 +76,8 @@ function engineTorque(rpm: number): number {
 export class Car {
   static readonly WHEEL_RADIUS = WHEEL_RADIUS;
   static readonly TRAVEL = TRAVEL;
+  /** Suspension compression when the car sits at rest. */
+  static readonly STATIC_COMPRESSION = (MASS * 9.81) / 4 / SPRING;
   static readonly REDLINE = REDLINE;
 
   readonly body: RAPIER.RigidBody;
@@ -117,7 +119,7 @@ export class Car {
       .setAdditionalMassProperties(MASS, { x: 0, y: 0, z: 0 }, INERTIA, { x: 0, y: 0, z: 0, w: 1 });
     this.body = world.createRigidBody(desc);
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(0.8, 0.45, 1.95).setTranslation(0, 0.2, 0).setDensity(0).setFriction(0.35).setRestitution(0.05),
+      RAPIER.ColliderDesc.cuboid(0.95, 0.45, 2.2).setTranslation(0, 0.15, -0.225).setDensity(0).setFriction(0.35).setRestitution(0.05),
       this.body,
     );
     const mk = (x: number, z: number, front: boolean): WheelState => ({
@@ -132,7 +134,8 @@ export class Car {
       load: 0,
     });
     // FL, FR, RL, RR
-    this.wheels = [mk(-0.78, -1.28, true), mk(0.78, -1.28, true), mk(-0.78, 1.28, false), mk(0.78, 1.28, false)];
+    // Wheel positions match the car model (track 1.66 m, wheelbase 2.65 m), with 48 % of the weight on the front axle.
+    this.wheels = [mk(-0.83, -1.38, true), mk(0.83, -1.38, true), mk(-0.83, 1.275, false), mk(0.83, 1.275, false)];
   }
 
   /** Teleport to a pose (yaw about +Y, forward = -Z rotated by yaw) and zero all motion. */

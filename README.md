@@ -40,7 +40,7 @@ phones default to 3) · forest stage only: `?seed=12`, `?start=800`, `?splat=0`,
 | 3D verge | `src/world/forest.ts`, `biome.ts` | Photo cut-out weeds and bark-textured trunks in the first few metres, for real parallax and to hide the walls' bases. Three biomes (broadleaf, pine, clearing). |
 | Ground | `src/world/terrainMesh.ts` | Photo-scanned gravel, rut mud and forest floor layered in the shader by distance-to-centreline, with puddles reflecting the sky. |
 | Rendering | `src/main.ts`, `src/render/post.ts` | Overcast HDR lighting, ACES tone mapping, and a camera pass: lens distortion, chromatic aberration, speed blur, grain. The car interior stays sharp. |
-| Car visuals | `src/vehicle/carModel.ts` | Placeholder made of boxes — to be replaced with a real model. |
+| Car visuals | `src/vehicle/carModel.ts` | glTF car with full interior; wheels follow the physics suspension, steering and spin. |
 
 ### Frame-rate tricks in use
 
@@ -57,6 +57,9 @@ The harbour scan is **“Port of Hvar, Croatia” by Paolo Tosolini**, licensed
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), from [SuperSplat](https://superspl.at/scene/b0eb0d93)
 (captured with XGRIDS PortalCam). `public/splats/hvar` holds two of its detail levels repackaged as `.sog` files,
 unmodified apart from that, plus ground data derived from it.
+
+The car is **“Ferrari 458 Italia” by vicent091036** ([Sketchfab](https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6)),
+taken from the three.js examples (`public/models`); check its Sketchfab licence before any commercial use.
 
 Everything else photographic comes from [Poly Haven](https://polyhaven.com) (CC0): ground and bark scans in
 `public/textures`, and panorama-derived strips and cut-outs in `public/photo`. To rebuild the latter, download the
@@ -79,5 +82,5 @@ real depth.
 ## Not done yet
 
 True per-pixel depth for the photos (slice depths are guessed from darkness and haze, and strips repeat every
-15–100 m), a continuous capture of one real road, real car model and cockpit, bloom, audio, co-driver/pacenotes, timing,
+15–100 m), a rally car model (the current one is a road car), bloom, audio, co-driver/pacenotes, timing,
 dust and rain effects, wet-road reflections, manual gearbox, damage.

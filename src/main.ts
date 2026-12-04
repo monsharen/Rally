@@ -7,7 +7,7 @@ import { createSplatStreetStage } from './stages/splatStreet';
 import type { Stage } from './stages/stage';
 import { Hud } from './ui/hud';
 import { Car } from './vehicle/car';
-import { CAR_LAYER, CarModel } from './vehicle/carModel';
+import { CAR_LAYER, CarModel, DRIVER_EYE } from './vehicle/carModel';
 import { initPhysics, PHYSICS_DT } from './world/physicsWorld';
 
 const params = new URLSearchParams(location.search);
@@ -50,7 +50,7 @@ async function boot() {
 
   await stage.load(renderer, scene);
 
-  const model = new CarModel(car);
+  const model = await CarModel.load(car);
   scene.add(model.group);
 
   const camera = new PerspectiveCamera(64, 1, 0.08, 900);
@@ -131,7 +131,7 @@ async function boot() {
   };
 
   let cockpit = !params.has('chase');
-  const COCKPIT_PITCH = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.05);
+  const COCKPIT_PITCH = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.03);
   const chasePos = new Vector3();
   const tmp = new Vector3();
   const vel = new Vector3();
@@ -174,7 +174,7 @@ async function boot() {
     model.update(controls.steer);
 
     if (cockpit) {
-      camera.position.set(0, 0.8, -0.55).applyQuaternion(model.group.quaternion).add(model.group.position);
+      camera.position.set(DRIVER_EYE.x, DRIVER_EYE.y, DRIVER_EYE.z).applyQuaternion(model.group.quaternion).add(model.group.position);
       camera.quaternion.copy(model.group.quaternion).multiply(COCKPIT_PITCH);
     } else {
       fwd.set(0, 0, -1).applyQuaternion(model.group.quaternion);
