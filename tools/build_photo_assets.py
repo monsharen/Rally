@@ -27,7 +27,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 EYE_BELOW = 2.1   # metres of wall below the camera's eye line (eye ~1.6 m + 0.5 m buried)
 TOP_ELEV = 66.0   # degrees above the horizon at the top of a wall
 SEG = 40.0        # degrees of azimuth per rectified segment
-WALL_PX = 1024    # strip height in pixels
+WALL_PX = 2048    # strip height in pixels
 
 # name: (panorama, azimuth range as fractions of the panorama width, distance in metres to the
 #        main content - sets the real-world scale, cyclic 360 strip?)
@@ -38,6 +38,10 @@ WALLS = {
     "pine_a": ("misty_pines", 0.0, 1.0, 13.0, True),
     "pine_b": ("niederwihl_forest", 0.0, 1.0, 15.0, True),
 }
+
+# Sky-key thresholds (linear min channel) per strip; lower removes more. The misty strip keys out
+# its fog too, which leaves just the nearer, darker trees.
+KEYS = {"pine_a": [0.13, 0.27]}
 
 _cache = {}
 
@@ -96,9 +100,37 @@ def build_wall(name, src, a0, a1, dist, cyclic):
         el = np.arctan(y / np.sqrt(1 + x * x))
         parts.append(sample(img, az, el))
     strip = np.concatenate(parts, axis=1)
-    Image.fromarray(strip.clip(0, 255).astype(np.uint8)).save(OUT / f"wall_{name}.jpg", quality=86)
+    Image.fromarray(strip.clip(0, 255).astype(np.uint8)).save(OUT / f"wall_{name}.jpg", quality=82)
     return {"file": f"wall_{name}.jpg", "height": round(height_m, 2), "length": round(strip.shape[1] / ppm, 2),
-            "eye": EYE_BELOW, "mirror": not cyclic}
+            "eye": EYE_BELOW, "dist": dist, "mirror": not cyclic, "key": KEYS.get(name, [0.30, 0.52]), "slices": slice_strip(strip, ppm, dist)}
+
+
+def slice_strip(strip, ppm, dist):
+    """
+    Cut the strip into tree-sized slices so each can stand at its own depth. Cuts go where there is
+    least foliage (so trunks stay whole); "near" (0..1) ranks how close a slice's content looks:
+    darker and more saturated reads as closer, pale and hazy as further away.
+    """
+    rgb = strip[: int(strip.shape[0] * 0.8)] / 255
+    lo, hi = rgb.min(axis=2), rgb.max(axis=2)
+    sky = smooth(0.58, 0.8, lo) * (1 - smooth(0.12, 0.3, (hi - lo) / np.maximum(hi, 1e-3)))
+    solid = 1 - sky
+    density = solid.mean(axis=0)
+    k = max(3, int(ppm * 0.4))
+    density = np.convolve(np.pad(density, k, mode="edge"), np.ones(2 * k + 1) / (2 * k + 1), mode="valid")
+    w = strip.shape[1]
+    lo_w, hi_w = int(ppm * max(2.0, dist * 0.3)), int(ppm * max(4.5, dist * 0.55))
+    cuts = [0]
+    while w - cuts[-1] > hi_w:
+        a, b = cuts[-1] + lo_w, min(cuts[-1] + hi_w, w - lo_w)
+        cuts.append(a + int(np.argmin(density[a:b + 1])) if b > a else a)
+    cuts.append(w)
+    dark = ((1 - lum(rgb * 255) / 255) * solid).sum(axis=0)
+    score = []
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        score.append(dark[a:b].sum() / max(solid[:, a:b].sum(), 1.0))
+    order = np.argsort(np.argsort(score)) / max(len(score) - 1, 1)
+    return [[round(a / w, 5), round(b / w, 5), round(float(n), 3)] for (a, b), n in zip(zip(cuts[:-1], cuts[1:]), order)]
 
 
 def lum(a):

@@ -21,7 +21,7 @@ npm run build      # typecheck + production bundle in dist/
 | --- | --- | --- |
 | Stage | `src/world/track.ts`, `terrain.ts` | Seeded closed spline, carved into a 1 km² heightmap (flat bed, banks, natural ground beyond). |
 | Physics | `src/vehicle/car.ts` | Rapier rigid body at 120 Hz with our own model on top: ray suspension with bump stops and anti-roll bars, combined-slip tyres tuned for loose surfaces, per-wheel spin, 4WD drivetrain with torque curve and sequential auto box, surface-dependent grip. |
-| Photo forest | `src/world/photoWalls.ts`, `tools/build_photo_assets.py` | Real forest panoramas unrolled into true-scale strips and hung on ribbons at two depths each side of the road; sky keyed out in the shader. |
+| Photo forest | `src/world/photoWalls.ts`, `tools/build_photo_assets.py` | Real forest panoramas unrolled into true-scale strips and cut into tree-sized slices. Each slice stands on its own card at its own depth, turned to face oncoming traffic, with a continuous back wall behind; sky keyed out in the shader. |
 | 3D verge | `src/world/forest.ts`, `biome.ts` | Photo cut-out weeds and bark-textured trunks in the first few metres, for real parallax and to hide the walls' bases. Three biomes (broadleaf, pine, clearing). |
 | Ground | `src/world/terrainMesh.ts` | Photo-scanned gravel, rut mud and forest floor layered in the shader by distance-to-centreline, with puddles reflecting the sky. |
 | Rendering | `src/main.ts`, `src/render/post.ts` | Overcast HDR lighting, ACES tone mapping, and a camera pass: lens distortion, chromatic aberration, speed blur, grain. The car interior stays sharp. |
@@ -29,7 +29,7 @@ npm run build      # typecheck + production bundle in dist/
 
 ### Frame-rate tricks in use
 
-- Almost all of the forest is photographs on a few hundred quads: one draw call per strip for the whole stage.
+- Almost all of the forest is photographs on a couple of thousand quads: one draw call per strip for the whole stage.
 - 3D plants exist only in the first few metres beside the road, baked into two static meshes per ~40 m.
 - Chunks are culled by distance and frustum; fog hides the cut-off.
 - Foliage is alpha-tested with alpha-to-coverage (no sorting, no blending).
@@ -45,6 +45,6 @@ into a folder and run `python3 tools/build_photo_assets.py <folder>` (needs nump
 
 ## Not done yet
 
-Depth-aware panoramas (the walls are flat, so they smear at grazing angles far down the road and repeat every
+True per-pixel depth for the photos (slice depths are guessed from darkness and haze, and strips repeat every
 15–100 m), a continuous capture of one real road, real car model and cockpit, bloom, audio, co-driver/pacenotes, timing,
 dust and rain effects, wet-road reflections, manual gearbox, damage.
