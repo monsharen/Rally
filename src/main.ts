@@ -1,5 +1,7 @@
 import { ACESFilmicToneMapping, DirectionalLight, HemisphereLight, PerspectiveCamera, Quaternion, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
 import { Input, type DriverInput } from './core/input';
+import { GameAudio } from './game/audio';
+import { formatTime, Race } from './game/race';
 import { PostFX } from './render/post';
 import { createSkyEnvironment } from './render/sky';
 import { createForestStage } from './stages/forest';
@@ -7,15 +9,15 @@ import { createSplatStreetStage } from './stages/splatStreet';
 import type { Stage } from './stages/stage';
 import { Hud } from './ui/hud';
 import { Car } from './vehicle/car';
-import { CAR_LAYER, CarModel, DRIVER_EYE } from './vehicle/carModel';
+import { CAR_LAYER, CarModel, DASHCAM } from './vehicle/carModel';
 import { initPhysics, PHYSICS_DT } from './world/physicsWorld';
 
 const params = new URLSearchParams(location.search);
 const SEED = Number(params.get('seed') ?? 7);
 const AUTOPILOT = params.has('auto');
 const TOUCH = matchMedia('(pointer: coarse)').matches || params.has('touch');
-/** ?stage=forest for the generated gravel stage; default is the scanned harbour. */
-const STAGE = params.get('stage') ?? 'hvar';
+/** The stage: scanned alleys of Muggia. ?stage=hvar (scanned harbour) and ?stage=forest (generated gravel) also exist. */
+const STAGE = params.get('stage') ?? 'muggia';
 /** Fixed internal resolution scale (disables dynamic resolution), e.g. ?scale=1 */
 const FIXED_SCALE = params.has('scale') ? Number(params.get('scale')) : null;
 
@@ -53,28 +55,60 @@ async function boot() {
   const model = await CarModel.load(car);
   scene.add(model.group);
 
-  const camera = new PerspectiveCamera(64, 1, 0.08, 900);
+  // Dashcam: a wide lens fixed to the car, looking over the bonnet.
+  const camera = new PerspectiveCamera(72, 1, 0.08, 900);
   camera.layers.enable(CAR_LAYER);
   const post = new PostFX(renderer, FIXED_SCALE, stage.look.displayReferred);
   const hud = new Hud();
   const input = new Input();
   if (stage.look.credit) document.getElementById('credit')!.textContent = stage.look.credit;
+
+  // --- The race: countdown, clock, best time, restart.
+  const race = new Race(STAGE, stage.length);
+  const audio = new GameAudio();
+  const $ = (id: string) => document.getElementById(id)!;
+  const banner = $('banner');
+  const showBanner = (big: string, small = '', result = false) => {
+    $('banner-big').textContent = big;
+    $('banner-small').innerHTML = small;
+    banner.className = `show${result ? ' result' : ''}`;
+    ($('btn-again') as HTMLButtonElement).hidden = !result;
+  };
+  const hideBanner = () => (banner.className = '');
+  const bestLabel = () => (race.best === null ? 'Best —' : `Best ${formatTime(race.best)}`);
+  $('clock-best').textContent = bestLabel();
+  $('start-best').textContent = race.best === null ? '' : `Your best: ${formatTime(race.best)}`;
+  const restart = () => {
+    place(stage.spawn());
+    snap();
+    race.start();
+    hideBanner();
+    $('clock-time').textContent = formatTime(0);
+  };
+
   if (TOUCH) {
     document.body.classList.add('touch');
     input.attachTouch(canvas);
-    document.getElementById('btn-cam')!.addEventListener('click', () => input.press('KeyC'));
-    document.getElementById('btn-reset')!.addEventListener('click', () => input.press('KeyR'));
-    document.getElementById('btn-start')!.addEventListener('click', async () => {
-      // Motion access has to be asked for inside a tap (iOS). Fullscreen + landscape lock where supported.
+  }
+  $('btn-restart').addEventListener('click', () => input.press('KeyR'));
+  $('btn-recover').addEventListener('click', () => input.press('KeyT'));
+  $('btn-mute').addEventListener('click', () => input.press('KeyM'));
+  $('btn-again').addEventListener('click', () => input.press('KeyR'));
+  $('start').classList.add('show');
+  $('btn-start').addEventListener('click', async () => {
+    // Sound and (on iOS) motion access both have to be asked for inside a tap.
+    audio.unlock();
+    if (TOUCH) {
       const tilt = await input.enableTilt();
       document.documentElement.requestFullscreen?.().then(
         () => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {}),
         () => {},
       );
-      document.body.classList.add('started');
-      if (!tilt) document.getElementById('help')!.textContent = 'Tilt sensor unavailable';
-    });
-  }
+      if (!tilt) $('credit').textContent = 'Tilt sensor unavailable. ' + $('credit').textContent;
+    }
+    $('start').classList.remove('show');
+    restart();
+  });
 
   const resize = () => {
     const w = window.innerWidth;
@@ -130,9 +164,10 @@ async function boot() {
     return auto;
   };
 
-  let cockpit = !params.has('chase');
-  const COCKPIT_PITCH = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.03);
-  const chasePos = new Vector3();
+  const CAMERA_PITCH = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.04);
+  const HOLD: DriverInput = { steer: 0, throttle: 0, brake: 0, handbrake: 1 };
+  const STOP: DriverInput = { steer: 0, throttle: 0, brake: 1, handbrake: 1 };
+  let lastSpeed = 0;
   const tmp = new Vector3();
   const vel = new Vector3();
   let acc = 0;
@@ -148,14 +183,39 @@ async function boot() {
     last = now;
     time += dt;
 
-    if (input.consume('KeyC')) cockpit = !cockpit;
-    // Reset on request, or if the car has somehow left the world.
-    if (input.consume('KeyR') || currPos.y < stage.heightAt(currPos.x, currPos.z) - 30) {
+    if (input.consume('KeyM')) $('btn-mute').textContent = audio.toggleMute() ? 'MUTED' : 'SOUND';
+    if (input.consume('KeyR') && race.phase !== 'waiting') restart();
+    // Back onto the road on request, or if the car has somehow left the world. The clock keeps running.
+    if ((input.consume('KeyT') && race.phase === 'racing') || currPos.y < stage.heightAt(currPos.x, currPos.z) - 30) {
       place(stage.respawn(currPos.x, currPos.z));
       snap();
     }
     input.update(dt, car.speed);
-    const controls = AUTOPILOT ? autopilot() : input.state;
+    let controls = AUTOPILOT ? autopilot() : input.state;
+    // Held on the line until the countdown ends; stopped after the finish.
+    if (race.locked) {
+      // (Full brake at a standstill would select reverse, so ease off once nearly stopped.)
+      STOP.brake = car.speed > 1 ? 1 : 0;
+      controls = race.phase === 'finished' ? STOP : HOLD;
+    }
+
+    for (const e of race.update(dt, race.phase === 'racing' ? stage.progress(currPos.x, currPos.z) : 0)) {
+      if (e.type === 'count') {
+        showBanner(String(e.n));
+        audio.beep(440);
+      } else if (e.type === 'go') {
+        showBanner('GO');
+        audio.beep(880, 0.4);
+        setTimeout(() => race.phase === 'racing' && hideBanner(), 700);
+      } else {
+        const record = e.best ? '<span class="record">New best time!</span>' : `Best ${formatTime(race.best!)}`;
+        showBanner(formatTime(e.time), `${record}<br />${TOUCH ? 'Tap RESTART' : 'Press R'} to go again`, true);
+        audio.finish(e.best);
+        $('clock-best').textContent = bestLabel();
+      }
+    }
+    if (race.phase === 'racing' || race.phase === 'finished') $('clock-time').textContent = formatTime(race.time);
+    ($('clock-progress') as HTMLElement).style.width = `${race.progress * 100}%`;
 
     acc += dt;
     while (acc >= PHYSICS_DT) {
@@ -171,19 +231,10 @@ async function boot() {
     const alpha = acc / PHYSICS_DT;
     model.group.position.lerpVectors(prevPos, currPos, alpha);
     model.group.quaternion.slerpQuaternions(prevRot, currRot, alpha);
-    model.update(controls.steer);
+    model.update();
 
-    if (cockpit) {
-      camera.position.set(DRIVER_EYE.x, DRIVER_EYE.y, DRIVER_EYE.z).applyQuaternion(model.group.quaternion).add(model.group.position);
-      camera.quaternion.copy(model.group.quaternion).multiply(COCKPIT_PITCH);
-    } else {
-      fwd.set(0, 0, -1).applyQuaternion(model.group.quaternion);
-      tmp.copy(model.group.position).addScaledVector(fwd, -6.5);
-      tmp.y = Math.max(model.group.position.y + 2.3, stage.heightAt(model.group.position.x, model.group.position.z) + 1);
-      chasePos.lerp(tmp, chasePos.lengthSq() === 0 ? 1 : 1 - Math.exp(-dt * 6));
-      camera.position.copy(chasePos);
-      camera.lookAt(tmp.copy(model.group.position).addScaledVector(fwd, 3).setY(model.group.position.y + 0.8));
-    }
+    camera.position.set(DASHCAM.x, DASHCAM.y, DASHCAM.z).applyQuaternion(model.group.quaternion).add(model.group.position);
+    camera.quaternion.copy(model.group.quaternion).multiply(CAMERA_PITCH);
     camera.updateMatrixWorld();
     stage.update(camera.position, time);
 
@@ -200,7 +251,13 @@ async function boot() {
         cy = Math.min(0.75, Math.max(0.3, tmp.y * 0.5 + 0.5));
       }
     }
-    const blur = Math.min(1, Math.max(0, (speed - 8) / 36)) * (cockpit ? 0.16 : 0.06);
+    const blur = Math.min(1, Math.max(0, (speed - 8) / 36)) * 0.16;
+
+    // Sound follows the car; a sudden loss of speed is a hit.
+    const slip = Math.max(...car.wheels.map((w) => w.slip));
+    audio.update({ rpm: car.rpm, throttle: race.locked ? 0 : car.throttle, speed: car.speed, slip, grounded: car.wheels.some((w) => w.grounded) });
+    if (lastSpeed - speed > 2.5 && dt < 0.05) audio.impact(Math.min(1, (lastSpeed - speed) / 10));
+    lastSpeed = speed;
 
     // Pass 1: world -> offscreen target. Pass 2: camera effects to screen. Pass 3: car, sharp, on top.
     camera.layers.set(0);
@@ -219,7 +276,12 @@ async function boot() {
   };
   requestAnimationFrame(frame);
 
-  if (import.meta.env.DEV) Object.assign(window, { rally: { car, stage, renderer, post, input } });
+  if (import.meta.env.DEV) Object.assign(window, { rally: { car, stage, renderer, post, input, race } });
+  // ?auto skips the start screen (no sound) - used for automated checks.
+  if (AUTOPILOT) {
+    $('start').classList.remove('show');
+    restart();
+  }
 }
 
 boot().catch((err) => {

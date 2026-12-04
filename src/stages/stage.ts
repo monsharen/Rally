@@ -22,9 +22,14 @@ export interface Stage {
   world: RAPIER.World;
   surfaceAt: SurfaceFn;
   heightAt(x: number, z: number): number;
+  /** Stage length in metres, start line to finish line. */
+  length: number;
+  /** Start-line pose; also rewinds route progress. */
   spawn(): Pose;
   /** A pose back on the road near a position (for the reset key). */
   respawn(x: number, z: number): Pose;
+  /** Metres travelled along the route from the start line, for the position given. */
+  progress(x: number, z: number): number;
   /** Point on the road `lookahead` metres beyond a position, for the autopilot; null at the end of the road. */
   aim(x: number, z: number, lookahead: number): { x: number; z: number } | null;
   /** Build scenery into the scene. */

@@ -7,71 +7,108 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Rally</title>
     <style>
+      :root { --mono: ui-monospace, Menlo, Consolas, monospace; }
       html, body { margin: 0; height: 100%; background: #0b0d0b; overflow: hidden; overscroll-behavior: none;
-        -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+        -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; font-family: var(--mono); }
       canvas#game { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
-      #hud {
-        position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
-        display: flex; align-items: center; gap: 14px; padding: 8px 16px;
-        font: 600 14px/1 ui-monospace, Menlo, Consolas, monospace; color: #e8eef0;
-        background: rgba(14, 22, 34, 0.78); border: 1px solid rgba(160, 190, 220, 0.35);
-        border-radius: 10px; user-select: none; pointer-events: none;
-      }
+      .panel { background: rgba(14, 22, 34, 0.78); border: 1px solid rgba(160, 190, 220, 0.35); border-radius: 10px; color: #e8eef0; }
+
+      /* Speed / gear / revs */
+      #hud { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+        display: flex; align-items: center; gap: 14px; padding: 8px 16px; font: 600 14px/1 var(--mono); pointer-events: none; }
       #hud .speed { font-size: 28px; min-width: 3ch; text-align: right; }
       #hud .unit { font-size: 10px; opacity: 0.7; margin-left: -8px; }
       #hud .gear { font-size: 22px; color: #ffd24a; min-width: 1ch; text-align: center; }
       #hud .rpm { min-width: 4ch; text-align: right; opacity: 0.85; }
       #hud .bar { width: 150px; height: 8px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
       #hud .bar i { display: block; height: 100%; width: 0; background: #4fd04f; }
-      #help {
-        position: fixed; left: 14px; top: 12px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
-        color: rgba(255,255,255,0.75); text-shadow: 0 1px 2px #000; pointer-events: none;
-      }
-      #touch-ui { display: none; position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); gap: 10px; }
-      #touch-ui button, #start button {
-        font: 600 13px ui-monospace, Menlo, Consolas, monospace; color: #e8eef0; background: rgba(14, 22, 34, 0.7);
-        border: 1px solid rgba(160, 190, 220, 0.4); border-radius: 8px; padding: 10px 14px; touch-action: manipulation;
-      }
-      #start {
-        display: none; position: fixed; inset: 0; z-index: 5; background: rgba(8, 10, 9, 0.82); color: #dfe7e2;
+
+      /* Stage clock */
+      #clock { position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%);
+        padding: 8px 18px 10px; text-align: center; pointer-events: none; min-width: 170px; }
+      #clock .time { font: 700 30px/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+      #clock .best { font: 12px/1.4 var(--mono); opacity: 0.8; }
+      #clock .track { height: 4px; margin-top: 6px; background: rgba(255,255,255,0.15); border-radius: 2px; overflow: hidden; }
+      #clock .track i { display: block; height: 100%; width: 0; background: #ffd24a; }
+
+      /* Countdown and result */
+      #banner { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+        gap: 10px; pointer-events: none; color: #fff; text-shadow: 0 3px 14px rgba(0,0,0,0.75); text-align: center; }
+      #banner.show { display: flex; }
+      #banner .big { font: 800 96px/1 var(--mono); }
+      #banner .small { font: 600 20px/1.4 var(--mono); }
+      #banner.result { background: rgba(8, 10, 9, 0.55); pointer-events: auto; }
+      #banner.result .big { font-size: 64px; }
+      #banner .record { color: #ffd24a; }
+
+      #buttons { position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 8px; }
+      button { font: 600 13px var(--mono); color: #e8eef0; background: rgba(14, 22, 34, 0.7);
+        border: 1px solid rgba(160, 190, 220, 0.4); border-radius: 8px; padding: 10px 14px; touch-action: manipulation; cursor: pointer; }
+      #banner button { font-size: 18px; padding: 14px 34px; background: #2d6a3a; }
+
+      #help { position: fixed; left: 14px; top: 12px; font: 12px/1.5 var(--mono); color: rgba(255,255,255,0.75);
+        text-shadow: 0 1px 2px #000; pointer-events: none; max-width: 30vw; }
+      #credit { position: fixed; left: 12px; bottom: 8px; font: 10px var(--mono); color: rgba(255,255,255,0.7);
+        text-shadow: 0 1px 2px #000; pointer-events: none; max-width: 30vw; }
+
+      #start { position: fixed; inset: 0; z-index: 5; background: rgba(8, 10, 9, 0.82); color: #dfe7e2; display: none;
         flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center;
-        font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace; padding: 24px;
-      }
+        font: 14px/1.7 var(--mono); padding: 24px; }
+      #start.show { display: flex; }
+      #start h1 { margin: 0; font: 800 34px var(--mono); letter-spacing: 0.3em; }
       #start button { font-size: 18px; padding: 14px 34px; background: #2d6a3a; }
-      #rotate { display: none; color: #ffd24a; }
-      body.touch #help { display: none; }
-      body.touch #touch-ui { display: flex; }
-      body.touch #start { display: flex; }
-      body.touch.started #start { display: none; }
-      body.touch #hud { bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%) scale(0.85); transform-origin: bottom center; }
+      #start .touch, #rotate { display: none; }
+      body.touch #start .touch { display: block; }
+      body.touch #start .keys, body.touch #help { display: none; }
+      #rotate { color: #ffd24a; }
       @media (orientation: portrait) { body.touch #rotate { display: block; } }
-      #credit { position: fixed; left: 12px; bottom: 8px; font: 10px ui-monospace, Menlo, Consolas, monospace;
-        color: rgba(255,255,255,0.7); text-shadow: 0 1px 2px #000; pointer-events: none; max-width: 30vw; }
-      #loading {
-        position: fixed; inset: 0; display: grid; place-items: center; background: #0b0d0b;
-        color: #cfd8d2; font: 14px ui-monospace, Menlo, Consolas, monospace;
-      }
+      body.touch #hud { transform: translateX(-50%) scale(0.85); transform-origin: bottom center; }
+      body.touch #clock { transform: translateX(-50%) scale(0.85); transform-origin: top center; }
+
+      #loading { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: #0b0d0b; color: #cfd8d2; font: 14px var(--mono); }
     </style>
   </head>
   <body>
     <canvas id="game"></canvas>
-    <div id="hud">
+
+    <div id="clock" class="panel">
+      <div class="time" id="clock-time">0:00.00</div>
+      <div class="best" id="clock-best">Best —</div>
+      <div class="track"><i id="clock-progress"></i></div>
+    </div>
+
+    <div id="hud" class="panel">
       <span class="rpm" id="hud-rpm">0</span>
       <span class="speed" id="hud-speed">0</span><span class="unit">KMH</span>
       <span class="gear" id="hud-gear">1</span>
       <div class="bar"><i id="hud-bar"></i></div>
     </div>
-    <div id="help">
-      W/S or ↑/↓ throttle / brake+reverse · A/D or ←/→ steer · Space handbrake · C camera · R reset · gamepad supported
+
+    <div id="buttons">
+      <button id="btn-mute" title="Sound on/off (M)">SOUND</button>
+      <button id="btn-recover" title="Back onto the road (T)">RECOVER</button>
+      <button id="btn-restart" title="Restart the stage (R)">RESTART</button>
     </div>
+
+    <div id="banner">
+      <div class="big" id="banner-big"></div>
+      <div class="small" id="banner-small"></div>
+      <button id="btn-again" hidden>RESTART</button>
+    </div>
+
+    <div id="help">R restart · T recover · M sound</div>
     <div id="credit"></div>
-    <div id="touch-ui"><button id="btn-cam">CAM</button><button id="btn-reset">RESET</button></div>
+
     <div id="start">
-      <div><b>RALLY</b><br />Hold the phone sideways like a steering wheel.<br />Right side of the screen: accelerate · Left side: brake / reverse<br />Tilt to steer.</div>
+      <h1>RALLY</h1>
+      <div class="keys">W / ↑ accelerate · S / ↓ brake, hold to reverse · A D / ← → steer · Space handbrake<br />R restart · T back onto the road · M sound · gamepad supported</div>
+      <div class="touch">Hold the phone sideways like a steering wheel and tilt to steer.<br />Right side of the screen: accelerate · Left side: brake / reverse</div>
       <div id="rotate">Rotate your phone to landscape.</div>
       <button id="btn-start">START</button>
+      <div id="start-best"></div>
     </div>
-    <div id="loading">Building stage…</div>
+
+    <div id="loading">Loading stage…</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

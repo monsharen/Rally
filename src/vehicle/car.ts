@@ -18,7 +18,7 @@ const BUMP_STOP = 160000;
 const DAMP_BUMP = 2600;
 const DAMP_REBOUND = 3800;
 const ANTIROLL = [11000, 7000]; // front, rear (N/m)
-const MAX_STEER = (32 * Math.PI) / 180;
+const MAX_STEER = (36 * Math.PI) / 180;
 const BRAKE_TORQUE = [2900, 1700]; // per wheel, front / rear
 const HANDBRAKE_TORQUE = 4500;
 const CDA = 0.78;
@@ -87,6 +87,8 @@ export class Car {
   rpm = IDLE;
   /** Signed forward speed (m/s). */
   speed = 0;
+  /** Throttle actually applied this step (after gearbox logic), 0..1. */
+  throttle = 0;
 
   private shiftTimer = 0;
   private ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
@@ -119,7 +121,7 @@ export class Car {
       .setAdditionalMassProperties(MASS, { x: 0, y: 0, z: 0 }, INERTIA, { x: 0, y: 0, z: 0, w: 1 });
     this.body = world.createRigidBody(desc);
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(0.95, 0.45, 2.2).setTranslation(0, 0.15, -0.225).setDensity(0).setFriction(0.35).setRestitution(0.05),
+      RAPIER.ColliderDesc.cuboid(0.88, 0.36, 2.2).setTranslation(0, 0.26, -0.225).setDensity(0).setFriction(0.35).setRestitution(0.05),
       this.body,
     );
     const mk = (x: number, z: number, front: boolean): WheelState => ({
@@ -188,6 +190,7 @@ export class Car {
       }
     }
     if (this.shiftTimer > 0.25) throttle = 0; // torque cut while the dog box engages
+    this.throttle = throttle;
     const rpm = Math.max(wheelRpm, IDLE + throttle * (LAUNCH - IDLE));
     let engine = rpm < REDLINE ? throttle * engineTorque(rpm) : 0;
     if (wheelRpm > IDLE + 300) engine -= (1 - throttle) * (35 + rpm * 0.011);

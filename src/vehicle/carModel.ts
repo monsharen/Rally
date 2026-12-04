@@ -7,8 +7,8 @@ import { Car } from './car';
 export const CAR_LAYER = 1;
 
 /**
- * The car you see: "Ferrari 458 Italia" by vicent091036 (via the three.js examples), a full
- * exterior and interior with separate wheels and steering wheel.
+ * The car: "Ferrari 458 Italia" by vicent091036 (via the three.js examples). The game is played
+ * from a dashcam, so what you see of it is the dash top and the bonnet.
  *
  * The model is in metres with its nose towards -Z, like the physics body. It is shifted so its
  * wheels sit where the physics wheels are, and each wheel then follows its own suspension,
@@ -17,15 +17,14 @@ export const CAR_LAYER = 1;
 
 /** Model-space point that sits at the physics body's origin (centre of mass). */
 const MODEL_ORIGIN = { y: 0.36 + (Car.TRAVEL - Car.STATIC_COMPRESSION), z: 0.225 };
-/** Driver's eye point, relative to the physics body. */
-export const DRIVER_EYE = { x: -0.35, y: 1.02 - MODEL_ORIGIN.y, z: 0.12 - MODEL_ORIGIN.z };
+/** Dashcam position, relative to the physics body: centred, just ahead of the windscreen, looking over the bonnet. */
+export const DASHCAM = { x: 0, y: 1.0 - MODEL_ORIGIN.y, z: -1.15 - MODEL_ORIGIN.z };
 // Physics wheel order is FL, FR, RL, RR.
 const WHEEL_NODES = ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'];
 
 export class CarModel {
   readonly group = new Group();
   private wheels: { node: Object3D; baseY: number }[] = [];
-  private steeringWheel: Object3D | null = null;
 
   private constructor(private car: Car) {}
 
@@ -72,7 +71,11 @@ export class CarModel {
       node.rotation.order = 'YXZ'; // steer, then spin
       self.wheels.push({ node, baseY: node.position.y });
     }
-    self.steeringWheel = model.getObjectByName('steering_wheel') ?? null;
+    // Dashcam view: the camera sits ahead of the steering wheel, so it is never seen; hide it and
+    // the glass so nothing floats in front of the lens.
+    const wheel = model.getObjectByName('steering_wheel');
+    if (wheel) wheel.visible = false;
+    if (windows) windows.visible = false;
 
     // Soft contact shadow under the car.
     const shadowMap = await new TextureLoader().loadAsync(`${base}models/ferrari_ao.png`);
@@ -90,13 +93,12 @@ export class CarModel {
     return self;
   }
 
-  update(steerInput: number): void {
+  update(): void {
     this.car.wheels.forEach((w, i) => {
       const { node, baseY } = this.wheels[i];
       node.position.y = baseY + (w.compression - Car.STATIC_COMPRESSION);
       node.rotation.y = w.steer;
       node.rotation.x = -w.spin;
     });
-    if (this.steeringWheel) this.steeringWheel.rotation.z = -steerInput * 2.2;
   }
 }

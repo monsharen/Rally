@@ -21,7 +21,10 @@ export async function createForestStage(opts: StageOptions): Promise<Stage> {
   const splats = splatParam === '0' ? null : createSplatStage(track, terrain, seed);
   // Default start: a short run-up before the splat section.
   const start = Number(params.get('start') ?? (splats ? splats.index - 70 : 0));
-  let nearest = ((start % track.n) + track.n) % track.n;
+  const startIndex = ((start % track.n) + track.n) % track.n;
+  let nearest = startIndex;
+  /** The timed stage is this many metres of the loop from the start line. */
+  const length = Math.min(900, track.n - 20);
   let forest: Forest | null = null;
 
   const poseAt = (i: number) => ({
@@ -53,7 +56,12 @@ export async function createForestStage(opts: StageOptions): Promise<Stage> {
       return { mu: 0.88 - 0.28 * off, rolling: 0.02 + 0.1 * off };
     },
     heightAt: (x, z) => terrain.heightAt(x, z),
-    spawn: () => poseAt(nearest),
+    length,
+    spawn() {
+      nearest = startIndex;
+      return poseAt(startIndex);
+    },
+    progress: (x, z) => (locate(x, z) - startIndex + track.n) % track.n,
     respawn: (x, z) => poseAt(locate(x, z)),
     aim(x, z, lookahead) {
       const i = (locate(x, z) + Math.round(lookahead)) % track.n;
