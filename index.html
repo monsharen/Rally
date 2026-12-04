@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rally</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0d0b; overflow: hidden; }
+      canvas#game { display: block; width: 100vw; height: 100vh; }
+      #hud {
+        position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+        display: flex; align-items: center; gap: 14px; padding: 8px 16px;
+        font: 600 14px/1 ui-monospace, Menlo, Consolas, monospace; color: #e8eef0;
+        background: rgba(14, 22, 34, 0.78); border: 1px solid rgba(160, 190, 220, 0.35);
+        border-radius: 10px; user-select: none; pointer-events: none;
+      }
+      #hud .speed { font-size: 28px; min-width: 3ch; text-align: right; }
+      #hud .unit { font-size: 10px; opacity: 0.7; margin-left: -8px; }
+      #hud .gear { font-size: 22px; color: #ffd24a; min-width: 1ch; text-align: center; }
+      #hud .rpm { min-width: 4ch; text-align: right; opacity: 0.85; }
+      #hud .bar { width: 150px; height: 8px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
+      #hud .bar i { display: block; height: 100%; width: 0; background: #4fd04f; }
+      #help {
+        position: fixed; left: 14px; top: 12px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+        color: rgba(255,255,255,0.75); text-shadow: 0 1px 2px #000; pointer-events: none;
+      }
+      #loading {
+        position: fixed; inset: 0; display: grid; place-items: center; background: #0b0d0b;
+        color: #cfd8d2; font: 14px ui-monospace, Menlo, Consolas, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud">
+      <span class="rpm" id="hud-rpm">0</span>
+      <span class="speed" id="hud-speed">0</span><span class="unit">KMH</span>
+      <span class="gear" id="hud-gear">1</span>
+      <div class="bar"><i id="hud-bar"></i></div>
+    </div>
+    <div id="help">
+      W/S or ↑/↓ throttle / brake+reverse · A/D or ←/→ steer · Space handbrake · C camera · R reset · gamepad supported
+    </div>
+    <div id="loading">Building stage…</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
