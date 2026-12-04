@@ -10,13 +10,15 @@ import { smooth, Terrain } from './world/terrain';
 import { createTerrainMesh } from './world/terrainMesh';
 import { loadBarkTexture, loadFoliageAtlas, loadGroundTextures } from './world/textures';
 import { createPhotoWalls } from './world/photoWalls';
+import { createSplatStage } from './world/splatStage';
 import { createSkyEnvironment } from './render/sky';
 import { createTrack } from './world/track';
 
 const params = new URLSearchParams(location.search);
 const SEED = Number(params.get('seed') ?? 7);
 const AUTOPILOT = params.has('auto');
-const START = Number(params.get('start') ?? 0);
+/** Gaussian-splat section: on by default, ?splat=0 turns it off, ?splat=3072 sets panorama sampling width. */
+const SPLAT = params.get('splat') ?? '2048';
 /** Fixed internal resolution scale (disables dynamic resolution), e.g. ?scale=1 */
 const FIXED_SCALE = params.has('scale') ? Number(params.get('scale')) : null;
 
@@ -34,6 +36,9 @@ async function boot() {
   });
   const spawnAt = (i: number) =>
     car.reset(track.x[i], track.y[i] + 0.7, track.z[i], Math.atan2(-track.tx[i], -track.tz[i]));
+  const splats = SPLAT === '0' ? null : createSplatStage(track, terrain, SEED);
+  // Default spawn: a short run-up before the splat section.
+  const START = Number(params.get('start') ?? (splats ? splats.index - 70 : 0));
   spawnAt(((START % track.n) + track.n) % track.n);
 
   // --- Renderer + scene. Overcast: bright white sky, soft sky light, no shadow maps.
@@ -63,13 +68,15 @@ async function boot() {
     loadGroundTextures(aniso),
     loadFoliageAtlas(),
     loadBarkTexture(),
-    createPhotoWalls(track, terrain, SEED, aniso),
+    createPhotoWalls(track, terrain, SEED, aniso, splats?.covers),
   ]);
   scene.add(walls);
   scene.add(createTerrainMesh(terrain, ground, SEED));
-  const forest = createForest(track, terrain, atlas, bark, SEED);
+  const forest = createForest(track, terrain, atlas, bark, SEED, splats?.covers);
   scene.add(forest.group);
   addTrunkColliders(world, forest.trunks);
+
+  const splatCount = splats ? await splats.load(renderer, scene, Number(SPLAT) || 2048) : 0;
 
   const model = new CarModel(car);
   scene.add(model.group);
@@ -230,8 +237,8 @@ async function boot() {
   requestAnimationFrame(frame);
 
   if (import.meta.env.DEV) {
-    Object.assign(window, { rally: { car, track, terrain, forest, renderer, post, spawnAt } });
-    console.info('forest', forest.stats);
+    Object.assign(window, { rally: { car, track, terrain, forest, renderer, post, spawnAt, splats, splatCount } });
+    console.info('forest', forest.stats, 'splats', splatCount, 'at', splats?.index);
   }
 }
 

@@ -13,6 +13,7 @@ npm run build      # typecheck + production bundle in dist/
 `Space` handbrake · `C` cockpit / chase camera · `R` reset to the road · gamepads work (stick, triggers, A = handbrake).
 
 **URL options** — `?seed=12` different stage · `?start=800` spawn further along · `?auto` autopilot ·
+`?splat=0` no Gaussian-splat section · `?splat=3072` denser splats ·
 `?chase` start in chase view · `?scale=1` fixed render scale (turns dynamic resolution off).
 
 ## How it's put together
@@ -22,6 +23,7 @@ npm run build      # typecheck + production bundle in dist/
 | Stage | `src/world/track.ts`, `terrain.ts` | Seeded closed spline, carved into a 1 km² heightmap (flat bed, banks, natural ground beyond). |
 | Physics | `src/vehicle/car.ts` | Rapier rigid body at 120 Hz with our own model on top: ray suspension with bump stops and anti-roll bars, combined-slip tyres tuned for loose surfaces, per-wheel spin, 4WD drivetrain with torque curve and sequential auto box, surface-dependent grip. |
 | Photo forest | `src/world/photoWalls.ts`, `tools/build_photo_assets.py` | Real forest panoramas unrolled into true-scale strips and cut into tree-sized slices. Each slice stands on its own card at its own depth, turned to face oncoming traffic, with a continuous back wall behind; sky keyed out in the shader. |
+| Gaussian splats | `src/world/splatStage.ts` | [Spark](https://sparkjs.dev) splat renderer. Loads a captured scene from `public/splats/stage.json` if present; otherwise builds a ~70 m "panorama bubble" from one real 360° photo projected onto our terrain and a simple hedge/canopy model. The default spawn is just before it. |
 | 3D verge | `src/world/forest.ts`, `biome.ts` | Photo cut-out weeds and bark-textured trunks in the first few metres, for real parallax and to hide the walls' bases. Three biomes (broadleaf, pine, clearing). |
 | Ground | `src/world/terrainMesh.ts` | Photo-scanned gravel, rut mud and forest floor layered in the shader by distance-to-centreline, with puddles reflecting the sky. |
 | Rendering | `src/main.ts`, `src/render/post.ts` | Overcast HDR lighting, ACES tone mapping, and a camera pass: lens distortion, chromatic aberration, speed blur, grain. The car interior stays sharp. |
@@ -42,6 +44,19 @@ Everything photographic comes from [Poly Haven](https://polyhaven.com) (CC0): gr
 `public/textures`, and panorama-derived strips and cut-outs in `public/photo`. To rebuild the latter, download the
 tonemapped 8K JPGs of `lush_dirt_path`, `whipple_creek_regional_park_04`, `misty_pines` and `niederwihl_forest`
 into a folder and run `python3 tools/build_photo_assets.py <folder>` (needs numpy and Pillow).
+
+### Using a real splat capture
+
+Train a scene from footage of a real road (any 3DGS tool), export `.spz` / `.ply` / `.splat`, drop it in
+`public/splats/` and add `public/splats/stage.json`:
+
+```json
+{ "url": "road.spz", "trackIndex": 1200, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1 }
+```
+
+`position` (metres) and `rotation` (radians) are relative to the road at that track sample. The panorama bubble is
+only a stand-in: it is exact from its capture point and stretches as you move away, because one photo carries no
+real depth.
 
 ## Not done yet
 

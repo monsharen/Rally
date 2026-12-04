@@ -41,7 +41,7 @@ export interface Forest {
   stats: { cards: number; trunks: number; chunks: number };
 }
 
-export function createForest(track: Track, terrain: Terrain, atlas: Texture, bark: Texture, seed: number): Forest {
+export function createForest(track: Track, terrain: Terrain, atlas: Texture, bark: Texture, seed: number, exclude: (x: number, z: number) => boolean = () => false): Forest {
   const rng = makeRng(seed * 31 + 5);
   const rand = (a: number, b: number) => a + rng() * (b - a);
   const group = new Group();
@@ -176,7 +176,7 @@ export function createForest(track: Track, terrain: Terrain, atlas: Texture, bar
             const along = rand(-0.5, 0.5);
             const x = px + nx * lateral + track.tx[i] * along;
             const z = pz + nz * lateral + track.tz[i] * along;
-            if (terrain.roadDistAt(x, z) < minRoad) continue;
+            if (terrain.roadDistAt(x, z) < minRoad || exclude(x, z)) continue;
             place(x, z, lateral);
           }
         };

@@ -54,7 +54,7 @@ const CLEARANCE = 4.6;
 const STEP = 2; // metres of road per wall quad
 const EYE_HEIGHT = 1.6;
 
-export async function createPhotoWalls(track: Track, terrain: Terrain, seed: number, anisotropy: number): Promise<Group> {
+export async function createPhotoWalls(track: Track, terrain: Terrain, seed: number, anisotropy: number, exclude: (x: number, z: number) => boolean = () => false): Promise<Group> {
   const base = `${import.meta.env.BASE_URL}photo/`;
   const info: Record<string, StripInfo> = await (await fetch(`${base}walls.json`)).json();
   const group = new Group();
@@ -104,7 +104,7 @@ export async function createPhotoWalls(track: Track, terrain: Terrain, seed: num
         const az = cz - (wz * width) / 2;
         const bx = cx + (wx * width) / 2;
         const bz = cz + (wz * width) / 2;
-        if (terrain.roadDistAt(bx, bz) > CLEARANCE - 0.3 && terrain.roadDistAt(cx, cz) > CLEARANCE) {
+        if (terrain.roadDistAt(bx, bz) > CLEARANCE - 0.3 && terrain.roadDistAt(cx, cz) > CLEARANCE && !exclude(cx, cz)) {
           const y = terrain.heightAt(cx, cz) + EYE_HEIGHT - info_.eye * scale;
           const h = info_.height * scale;
           const flip = back !== (side < 0);
@@ -136,7 +136,7 @@ export async function createPhotoWalls(track: Track, terrain: Terrain, seed: num
         // Keep one strip for a stretch of road, then switch for variety.
         const here = biomeAt(i) === layer.biome;
         const pick = Math.floor(valueNoise(k / 90, li * 7.3 + side * 3.1, seed + 40) * 2.999);
-        const strip = here && terrain.roadDistAt(x, z) > layer.lateral * 0.6 ? layer.strips[pick % layer.strips.length] : null;
+        const strip = here && !exclude(x, z) && terrain.roadDistAt(x, z) > layer.lateral * 0.6 ? layer.strips[pick % layer.strips.length] : null;
         if (prev) dist += Math.hypot(x - prev.x, z - prev.z);
         if (prev && strip && prev.strip === strip) {
           const s = info[strip];
