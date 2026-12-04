@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Car } from '../src/vehicle/car';
 import { createPhysicsWorld, initPhysics, PHYSICS_DT } from '../src/world/physicsWorld';
+import { HeightGrid } from '../src/world/heightGrid';
 import { Terrain } from '../src/world/terrain';
 import { createTrack } from '../src/world/track';
 
@@ -26,6 +27,22 @@ describe('stage + car physics', () => {
       const hit = world.castRay(new RAPIER.Ray({ x, y: 200, z }, { x: 0, y: -1, z: 0 }), 400, true);
       expect(hit).not.toBeNull();
       expect(200 - hit!.timeOfImpact).toBeCloseTo(terrain.heightAt(x, z), 0);
+    }
+  });
+
+  it('non-square height grid collider matches its data', () => {
+    const nx = 31;
+    const nz = 13;
+    const h = new Float32Array(nx * nz);
+    for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) h[iz * nx + ix] = ix * 0.3 + iz * iz * 0.05;
+    const grid = new HeightGrid(nx, nz, 0.5, -40, 7, h);
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    grid.addCollider(world);
+    world.step();
+    for (const [x, z] of [[-39, 7.5], [-30.25, 10.1], [-26, 12.9]]) {
+      const hit = world.castRay(new RAPIER.Ray({ x, y: 100, z }, { x: 0, y: -1, z: 0 }), 200, true);
+      expect(hit).not.toBeNull();
+      expect(100 - hit!.timeOfImpact).toBeCloseTo(grid.heightAt(x, z), 1);
     }
   });
 

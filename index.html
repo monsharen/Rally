@@ -45,6 +45,8 @@
       body.touch.started #start { display: none; }
       body.touch #hud { bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%) scale(0.85); transform-origin: bottom center; }
       @media (orientation: portrait) { body.touch #rotate { display: block; } }
+      #credit { position: fixed; left: 12px; bottom: 8px; font: 10px ui-monospace, Menlo, Consolas, monospace;
+        color: rgba(255,255,255,0.7); text-shadow: 0 1px 2px #000; pointer-events: none; max-width: 30vw; }
       #loading {
         position: fixed; inset: 0; display: grid; place-items: center; background: #0b0d0b;
         color: #cfd8d2; font: 14px ui-monospace, Menlo, Consolas, monospace;
@@ -62,6 +64,7 @@
     <div id="help">
       W/S or ↑/↓ throttle / brake+reverse · A/D or ←/→ steer · Space handbrake · C camera · R reset · gamepad supported
     </div>
+    <div id="credit"></div>
     <div id="touch-ui"><button id="btn-cam">CAM</button><button id="btn-reset">RESET</button></div>
     <div id="start">
       <div><b>RALLY</b><br />Hold the phone sideways like a steering wheel.<br />Right side of the screen: accelerate · Left side: brake / reverse<br />Tilt to steer.</div>

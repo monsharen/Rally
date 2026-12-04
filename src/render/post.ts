@@ -17,7 +17,7 @@ export class PostFX {
   private frameAvg = 16;
   private sinceAdjust = 0;
 
-  constructor(private renderer: WebGLRenderer, private fixedScale: number | null = null) {
+  constructor(private renderer: WebGLRenderer, private fixedScale: number | null = null, displayReferred = false) {
     if (fixedScale !== null) this.scale = fixedScale;
     this.target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
     this.material = new ShaderMaterial({
@@ -68,10 +68,14 @@ export class PostFX {
           float grain = fract(sin(dot(gl_FragCoord.xy + uTime * 61.7, vec2(41.31, 289.17))) * 24634.63) - 0.5;
           col += grain * 0.035 * (0.25 + sqrt(max(col.g, 0.0)));
           gl_FragColor = vec4(max(col, 0.0), 1.0);
+          #ifndef DISPLAY_REFERRED
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          #endif
         }`,
     });
+    // Photo / splat scenery is already display-ready colour: pass it through untouched.
+    if (displayReferred) this.material.defines = { DISPLAY_REFERRED: '' };
     this.scene.add(new Mesh(new PlaneGeometry(2, 2), this.material));
   }
 
