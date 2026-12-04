@@ -66,7 +66,7 @@ export class Terrain {
         }
         // Flat road bed, a low bank beside it, then blend into natural ground.
         const blend = smooth(4.5, R, d);
-        const bank = 0.45 * smooth(2.6, 5, d) * (1 - smooth(8, 14, d));
+        const bank = 0.22 * smooth(2.4, 7, d) * (1 - smooth(9, 16, d));
         const crown = -0.05 * smooth(0, 2.4, d);
         this.h[idx] = roadH[idx] + crown + bank + (natural - roadH[idx]) * blend;
       }

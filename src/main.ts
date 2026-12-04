@@ -8,7 +8,8 @@ import { createForest } from './world/forest';
 import { addTrunkColliders, createPhysicsWorld, initPhysics, PHYSICS_DT } from './world/physicsWorld';
 import { smooth, Terrain } from './world/terrain';
 import { createTerrainMesh } from './world/terrainMesh';
-import { createFoliageAtlas, loadGroundTextures } from './world/textures';
+import { loadBarkTexture, loadFoliageAtlas, loadGroundTextures } from './world/textures';
+import { createPhotoWalls } from './world/photoWalls';
 import { createSkyEnvironment } from './render/sky';
 import { createTrack } from './world/track';
 
@@ -57,9 +58,16 @@ async function boot() {
   // Sky reflections (puddles, wet mud, car paint) come from a prefiltered overcast-sky environment.
   scene.environment = createSkyEnvironment(renderer);
   scene.environmentIntensity = 0.55;
-  const ground = await loadGroundTextures(renderer.capabilities.getMaxAnisotropy());
+  const aniso = renderer.capabilities.getMaxAnisotropy();
+  const [ground, atlas, bark, walls] = await Promise.all([
+    loadGroundTextures(aniso),
+    loadFoliageAtlas(),
+    loadBarkTexture(),
+    createPhotoWalls(track, terrain, SEED, aniso),
+  ]);
+  scene.add(walls);
   scene.add(createTerrainMesh(terrain, ground, SEED));
-  const forest = createForest(track, terrain, createFoliageAtlas(), SEED);
+  const forest = createForest(track, terrain, atlas, bark, SEED);
   scene.add(forest.group);
   addTrunkColliders(world, forest.trunks);
 
@@ -176,7 +184,7 @@ async function boot() {
     model.update(controls.steer);
 
     if (cockpit) {
-      camera.position.set(0, 0.8, -0.2).applyQuaternion(model.group.quaternion).add(model.group.position);
+      camera.position.set(0, 0.8, -0.55).applyQuaternion(model.group.quaternion).add(model.group.position);
       camera.quaternion.copy(model.group.quaternion).multiply(COCKPIT_PITCH);
     } else {
       fwd.set(0, 0, -1).applyQuaternion(model.group.quaternion);
@@ -210,7 +218,7 @@ async function boot() {
     renderer.setRenderTarget(post.target);
     renderer.clear();
     renderer.render(scene, camera);
-    post.present(blur, cx, cy);
+    post.present(blur, cx, cy, time);
     camera.layers.set(CAR_LAYER);
     scene.background = null;
     renderer.clearDepth();

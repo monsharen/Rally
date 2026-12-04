@@ -9,8 +9,8 @@ import type { Track } from './track';
  * Roadside vegetation.
  *
  * Performance approach (the forest is by far the heaviest thing on screen):
- *  - Corridor only: plants exist where the driver can see them - a band along the road.
- *    The dense front rows hide the fact that there is nothing behind them.
+ *  - Only the first few metres beside the road are 3D. Everything behind is photographic
+ *    (see photoWalls.ts); the 3D rows hide the walls' bases and give true parallax up close.
  *  - Static batching: each ~40 m of road is baked into two meshes (alpha-tested cards, trunks),
  *    so a whole forest section costs two draw calls and no per-instance CPU work.
  *  - Distance + frustum culling per chunk; fog hides the cut-off.
@@ -41,7 +41,7 @@ export interface Forest {
   stats: { cards: number; trunks: number; chunks: number };
 }
 
-export function createForest(track: Track, terrain: Terrain, atlas: Texture, seed: number): Forest {
+export function createForest(track: Track, terrain: Terrain, atlas: Texture, bark: Texture, seed: number): Forest {
   const rng = makeRng(seed * 31 + 5);
   const rand = (a: number, b: number) => a + rng() * (b - a);
   const group = new Group();
@@ -50,7 +50,7 @@ export function createForest(track: Track, terrain: Terrain, atlas: Texture, see
   let cardCount = 0;
   let trunkCount = 0;
 
-  const leafMat = new MeshLambertMaterial({ color: 0xc4c9bc, map: atlas, alphaTest: 0.38, side: DoubleSide, vertexColors: true, alphaToCoverage: true });
+  const leafMat = new MeshLambertMaterial({ color: 0x7d807a, map: atlas, alphaTest: 0.45, side: DoubleSide, vertexColors: true, alphaToCoverage: true });
   leafMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
     shader.vertexShader = shader.vertexShader
@@ -65,9 +65,9 @@ export function createForest(track: Track, terrain: Terrain, atlas: Texture, see
     // Also boost alpha so cards keep their coverage as mipmaps average it away with distance.
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
-      .replace('#include <alphatest_fragment>', 'diffuseColor.a = min(1.0, diffuseColor.a * 2.2);\n#include <alphatest_fragment>');
+      .replace('#include <alphatest_fragment>', 'diffuseColor.a = min(1.0, diffuseColor.a * 1.5);\n#include <alphatest_fragment>');
   };
-  const trunkMat = new MeshLambertMaterial({ vertexColors: true });
+  const trunkMat = new MeshLambertMaterial({ map: bark, vertexColors: true });
 
   const card = (
     b: Batch, x: number, y: number, z: number, w: number, h: number,
@@ -85,7 +85,7 @@ export function createForest(track: Track, terrain: Terrain, atlas: Texture, see
     const corners: [number, number, number, number][] = [[-w / 2, y0, u0, v0], [w / 2, y0, u1, v0], [w / 2, y1, u1, v1], [-w / 2, y1, u0, v1]];
     for (const [cx, cy, u, v] of corners) {
       b.pos.push(x + rx * cx + ux * cy, y + uy * cy, z + rz * cx + uz * cy);
-      const l = light * (cy === y0 ? 0.72 : 1);
+      const l = light * (cy === y0 ? 0.8 : 1);
       b.col.push(l, l, l);
       b.uv.push(u, v);
       b.sway.push(anchored ? (cy === y0 ? 0 : sway) : sway);
@@ -95,84 +95,63 @@ export function createForest(track: Track, terrain: Terrain, atlas: Texture, see
   };
 
   const trunk = (b: Batch, x: number, y: number, z: number, height: number, radius: number, color: [number, number, number]) => {
-    const seg = 5;
+    const seg = 6;
     const base = b.count;
     const leanX = rand(-0.03, 0.03) * height;
     const leanZ = rand(-0.03, 0.03) * height;
+    const uOff = rng();
     for (let ring = 0; ring < 2; ring++) {
       const r = ring === 0 ? radius * 1.15 : radius * 0.45;
       const yy = ring === 0 ? y - 0.6 : y + height;
-      const shade = ring === 0 ? 0.55 : 1;
-      for (let s = 0; s < seg; s++) {
+      const shade = ring === 0 ? 0.6 : 1;
+      for (let s = 0; s <= seg; s++) {
         const a = (s / seg) * Math.PI * 2;
         b.pos.push(x + Math.cos(a) * r + ring * leanX, yy, z + Math.sin(a) * r + ring * leanZ);
         b.sway.push(Math.cos(a), 0.15, Math.sin(a)); // reused as the normal for trunks
         b.col.push(color[0] * shade, color[1] * shade, color[2] * shade);
+        b.uv.push(uOff + (s / seg) * Math.max(1, Math.round(radius * 6)), (ring * height) / 2.4);
       }
     }
     for (let s = 0; s < seg; s++) {
-      const s1 = (s + 1) % seg;
-      b.idx.push(base + s, base + seg + s, base + s1, base + s1, base + seg + s, base + seg + s1);
+      const a = base + s;
+      const c = base + seg + 1 + s;
+      b.idx.push(a, c, a + 1, a + 1, c, c + 1);
     }
     trunkCount++;
   };
 
-  const leafTile = () => (rng() < 0.6 ? ATLAS_TILES.leafA : ATLAS_TILES.leafB);
 
+  /** A clump of tall weeds / low shrub: a few crossed photo cut-outs rooted in the ground. */
   const bush = (b: Batch, x: number, z: number, scale: number, dim: number) => {
     const y = terrain.heightAt(x, z);
-    const n = 5 + Math.floor(rng() * 4);
+    const n = 2 + Math.floor(rng() * 2);
     for (let i = 0; i < n; i++) {
-      const s = rand(1.3, 2.5) * scale;
-      const cy = rand(0.35, 2.7) * scale;
-      card(b, x + rand(-1, 1), y + cy, z + rand(-1, 1), s, s, rng() * Math.PI, rand(-0.5, 0.5), leafTile(), dim * rand(0.55, 1) * (0.6 + 0.15 * cy), 0.6, false);
+      const w = rand(2.2, 3.4) * scale;
+      card(b, x + rand(-0.5, 0.5), y - 0.15, z + rand(-0.5, 0.5), w, w * rand(0.85, 1.15), rng() * Math.PI, rand(-0.1, 0.1), ATLAS_TILES.grass, dim * rand(0.6, 0.9), 0.5, true);
     }
   };
 
-  const deciduous = (lb: Batch, tb: Batch, x: number, z: number, lateral: number, nx: number, nz: number) => {
+  const deciduous = (tb: Batch, x: number, z: number, lateral: number) => {
     const y = terrain.heightAt(x, z);
     const H = rand(9, 17);
     const radius = rand(0.1, 0.27);
     const birch = rng() < 0.25;
-    trunk(tb, x, y, z, H, radius, birch ? [0.5, 0.5, 0.46] : [0.13 + rng() * 0.05, 0.115, 0.09]);
+    trunk(tb, x, y, z, H, radius, birch ? [1.5, 1.5, 1.45] : [0.75 + rng() * 0.3, 0.75, 0.7]);
     if (lateral < 14) colliders.push(x, y, z, radius);
-    const near = lateral < 16;
-    const n = near ? 15 : 7;
-    for (let i = 0; i < n; i++) {
-      const t = Math.pow(rng(), 0.8);
-      const cy = H * (0.3 + 0.75 * t);
-      const spread = near ? 3.6 : 4.5;
-      // Lean the crown towards the road so opposite sides meet overhead.
-      const lean = near ? rand(0, 0.5) * Math.min(lateral, 6) * t : 0;
-      const s = near ? rand(3, 5.5) : rand(5, 8);
-      card(lb, x + rand(-spread, spread) - nx * lean, y + cy, z + rand(-spread, spread) - nz * lean, s, s, rng() * Math.PI, rand(-0.7, 0.7), leafTile(), rand(0.5, 1) * (0.55 + 0.45 * t), 1, false);
-    }
-    if (near) {
-      for (let i = 0; i < 3; i++) {
-        const s = rand(1.8, 3);
-        card(lb, x + rand(-1.4, 1.4), y + rand(1.6, 5), z + rand(-1.4, 1.4), s, s, rng() * Math.PI, rand(-0.4, 0.4), leafTile(), rand(0.45, 0.8), 0.8, false);
-      }
-    }
   };
 
-  const pine = (lb: Batch, tb: Batch, x: number, z: number, lateral: number, backdrop: boolean) => {
+  const pine = (tb: Batch, x: number, z: number, lateral: number) => {
     const y = terrain.heightAt(x, z);
     const H = rand(15, 24);
     const radius = rand(0.14, 0.3);
-    trunk(tb, x, y, z, H, radius, [0.2 + rng() * 0.06, 0.14, 0.1]);
+    trunk(tb, x, y, z, H, radius, [0.95 + rng() * 0.3, 0.8, 0.7]);
     if (lateral < 14) colliders.push(x, y, z, radius);
-    const n = backdrop ? 5 : 9;
-    const from = backdrop ? 0.35 : 0.58;
-    for (let i = 0; i < n; i++) {
-      const t = rng();
-      const s = (backdrop ? rand(4.5, 7) : rand(3, 4.8)) * (1.15 - 0.45 * t);
-      card(lb, x + rand(-1.5, 1.5), y + H * (from + (1.02 - from) * t), z + rand(-1.5, 1.5), s, s, rng() * Math.PI, rand(-0.35, 0.35), ATLAS_TILES.pine, rand(0.5, 0.95), 0.8, false);
-    }
   };
 
   const grass = (b: Batch, x: number, z: number, tall: number) => {
     const y = terrain.heightAt(x, z);
-    card(b, x, y - 0.04, z, rand(0.8, 1.4), rand(0.4, 0.85) * tall, rng() * Math.PI, rand(-0.15, 0.15), ATLAS_TILES.grass, rand(0.6, 1), 0.5, true);
+    const w = rand(1.5, 2.4);
+    card(b, x, y - 0.12, z, w, w * rand(0.8, 1.1) * Math.min(tall, 1.3), rng() * Math.PI, rand(-0.12, 0.12), ATLAS_TILES.grass, rand(0.7, 1), 0.4, true);
   };
 
   const chunks: { cx: number; cz: number; meshes: Mesh[] }[] = [];
@@ -203,20 +182,17 @@ export function createForest(track: Track, terrain: Terrain, atlas: Texture, see
         };
         const biome = biomeFrom(biomeValue(px + nx * 8, pz + nz * 8, seed) + rand(-0.04, 0.04));
         if (biome === Biome.Deciduous) {
-          scatter(0.95, 4.6, 36, 1.7, 4.2, (x, z, l) => deciduous(lb, tb, x, z, l, nx, nz));
-          scatter(0.12, 6, 36, 1, 5, (x, z, l) => pine(lb, tb, x, z, l, false));
-          scatter(1.9, 3.3, 13, 1.5, 3.0, (x, z) => bush(lb, x, z, rand(0.8, 1.25), 0.85));
-          scatter(2, 2.6, 4.8, 1, 2.5, (x, z) => grass(lb, x, z, 1));
+          scatter(0.14, 4.2, 5.4, 1, 4.0, (x, z, l) => deciduous(tb, x, z, l));
+          scatter(0.35, 3.6, 5.4, 1, 3.3, (x, z) => bush(lb, x, z, rand(0.8, 1.2), 0.8));
+          scatter(1.3, 2.6, 5.4, 1, 2.5, (x, z) => grass(lb, x, z, 1));
         } else if (biome === Biome.Pine) {
-          scatter(0.75, 5.2, 42, 1.15, 4.6, (x, z, l) => pine(lb, tb, x, z, l, false));
-          scatter(0.07, 5, 20, 1, 4.2, (x, z, l) => deciduous(lb, tb, x, z, l, nx, nz));
-          scatter(0.3, 3.5, 16, 1, 3.0, (x, z) => bush(lb, x, z, rand(0.55, 1), 1));
-          scatter(3.5, 2.6, 8, 1.4, 2.5, (x, z) => grass(lb, x, z, rand(1, 1.7)));
+          scatter(0.1, 5, 8.6, 1, 4.6, (x, z, l) => pine(tb, x, z, l));
+          scatter(0.12, 3.8, 8.6, 1, 3.4, (x, z) => bush(lb, x, z, rand(0.6, 1), 0.85));
+          scatter(1.6, 2.6, 8.6, 1.3, 2.5, (x, z) => grass(lb, x, z, 1));
         } else {
-          scatter(0.6, 44, 60, 1, 20, (x, z, l) => pine(lb, tb, x, z, l, true));
-          scatter(0.035, 5, 30, 1, 4.2, (x, z, l) => deciduous(lb, tb, x, z, l, nx, nz));
-          scatter(0.12, 3.5, 20, 1, 3.0, (x, z) => bush(lb, x, z, rand(0.6, 1.1), 1.1));
-          scatter(4.5, 2.6, 13, 1.5, 2.5, (x, z) => grass(lb, x, z, rand(0.9, 1.6)));
+          scatter(0.035, 5, 30, 1, 4.2, (x, z, l) => deciduous(tb, x, z, l));
+          scatter(0.1, 3.8, 20, 1, 3.4, (x, z) => bush(lb, x, z, rand(0.6, 1.1), 0.9));
+          scatter(2, 2.6, 13, 1.5, 2.5, (x, z) => grass(lb, x, z, 1));
         }
       }
     }
@@ -240,6 +216,7 @@ export function createForest(track: Track, terrain: Terrain, atlas: Texture, see
       geo.setAttribute('position', new BufferAttribute(new Float32Array(tb.pos), 3));
       geo.setAttribute('color', new BufferAttribute(new Float32Array(tb.col), 3));
       geo.setAttribute('normal', new BufferAttribute(new Float32Array(tb.sway), 3));
+      geo.setAttribute('uv', new BufferAttribute(new Float32Array(tb.uv), 2));
       geo.setIndex(new BufferAttribute(new Uint32Array(tb.idx), 1));
       geo.computeBoundingSphere();
       meshes.push(new Mesh(geo, trunkMat));

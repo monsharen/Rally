@@ -16,7 +16,7 @@ export class CarModel {
   private steeringWheel: Group;
 
   constructor(private car: Car) {
-    const paint = new MeshStandardMaterial({ color: 0xb4b8b4, roughness: 0.45, metalness: 0.1 });
+    const paint = new MeshStandardMaterial({ color: 0x8d9290, roughness: 0.4, metalness: 0.1 });
     const dark = new MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.85 });
     const trim = new MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6 });
     const tyre = new MeshStandardMaterial({ color: 0x111111, roughness: 0.95 });
@@ -31,7 +31,7 @@ export class CarModel {
 
     // Exterior shell.
     box(1.76, 0.5, 4.1, 0, 0.02, 0, paint); // lower body
-    box(1.6, 0.06, 1.25, 0, 0.33, -1.42, paint, 0.07); // bonnet
+    box(1.6, 0.06, 1.25, 0, 0.2, -1.42, paint, 0.12); // bonnet
     box(1.5, 0.05, 1.7, 0, 1.0, 0.45, paint); // roof
     box(1.6, 0.32, 0.75, 0, 0.42, 1.65, paint); // boot
     box(1.5, 0.05, 0.4, 0, 0.82, 1.9, dark); // rear wing

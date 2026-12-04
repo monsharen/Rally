@@ -1,0 +1,37 @@
+{
+  "decid_a": {
+    "file": "wall_decid_a.jpg",
+    "height": 15.58,
+    "length": 15.39,
+    "eye": 2.1,
+    "mirror": true
+  },
+  "decid_b": {
+    "file": "wall_decid_b.jpg",
+    "height": 16.7,
+    "length": 13.6,
+    "eye": 2.1,
+    "mirror": true
+  },
+  "decid_c": {
+    "file": "wall_decid_c.jpg",
+    "height": 20.07,
+    "length": 21.95,
+    "eye": 2.1,
+    "mirror": true
+  },
+  "pine_a": {
+    "file": "wall_pine_a.jpg",
+    "height": 31.3,
+    "length": 85.28,
+    "eye": 2.1,
+    "mirror": false
+  },
+  "pine_b": {
+    "file": "wall_pine_b.jpg",
+    "height": 35.79,
+    "length": 98.14,
+    "eye": 2.1,
+    "mirror": false
+  }
+}

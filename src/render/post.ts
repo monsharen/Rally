@@ -2,7 +2,8 @@ import { HalfFloatType, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMa
 
 /**
  * World post-processing: the scene (minus the car) is rendered to an MSAA HDR target, then
- * resolved to the screen through a radial speed blur + vignette + tone mapping.
+ * resolved to the screen through a a camera emulation pass: lens distortion, chromatic aberration,
+ * radial speed blur, vignette, sensor grain and tone mapping.
  * The target's resolution is scaled dynamically to hold frame rate.
  */
 export class PostFX {
@@ -24,6 +25,7 @@ export class PostFX {
         tScene: { value: this.target.texture },
         uBlur: { value: 0 },
         uCenter: { value: new Vector2(0.5, 0.5) },
+        uTime: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -36,6 +38,15 @@ export class PostFX {
         uniform vec2 uCenter;
         varying vec2 vUv;
         const int SAMPLES = 16;
+        uniform float uTime;
+        // Action-camera lens: slight barrel distortion, with red/blue focused a touch apart.
+        vec2 lens(vec2 uv, float k) {
+          vec2 c = uv - 0.5;
+          return 0.5 + c * (1.0 + k * dot(c, c)) / (1.0 + k * 0.5); // corners stay inside the frame
+        }
+        vec3 tap(vec2 uv) {
+          return vec3(texture2D(tScene, lens(uv, 0.105)).r, texture2D(tScene, lens(uv, 0.10)).g, texture2D(tScene, lens(uv, 0.095)).b);
+        }
         void main() {
           vec2 dir = vUv - uCenter;
           float r = length(dir);
@@ -43,13 +54,20 @@ export class PostFX {
           float amount = uBlur * smoothstep(0.04, 0.6, r);
           float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
           vec3 col = vec3(0.0);
-          for (int i = 0; i < SAMPLES; i++) {
-            float t = (float(i) + jitter) / float(SAMPLES);
-            col += texture2D(tScene, vUv - dir * amount * t).rgb;
+          if (amount < 0.0005) {
+            col = tap(vUv);
+          } else {
+            for (int i = 0; i < SAMPLES; i++) {
+              float t = (float(i) + jitter) / float(SAMPLES);
+              col += tap(vUv - dir * amount * t);
+            }
+            col /= float(SAMPLES);
           }
-          col /= float(SAMPLES);
-          col *= mix(1.0, 0.7, smoothstep(0.3, 0.95, length(vUv - 0.5)));
-          gl_FragColor = vec4(col, 1.0);
+          col *= mix(1.0, 0.72, smoothstep(0.3, 0.95, length(vUv - 0.5)));
+          // Sensor noise, stronger in the shadows.
+          float grain = fract(sin(dot(gl_FragCoord.xy + uTime * 61.7, vec2(41.31, 289.17))) * 24634.63) - 0.5;
+          col += grain * 0.035 * (0.25 + sqrt(max(col.g, 0.0)));
+          gl_FragColor = vec4(max(col, 0.0), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -83,7 +101,8 @@ export class PostFX {
   }
 
   /** Resolve the world target to the screen. */
-  present(blur: number, centerX: number, centerY: number): void {
+  present(blur: number, centerX: number, centerY: number, time: number): void {
+    this.material.uniforms.uTime.value = time;
     this.material.uniforms.uBlur.value = blur;
     this.material.uniforms.uCenter.value.set(centerX, centerY);
     this.renderer.setRenderTarget(null);

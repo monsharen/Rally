@@ -89,7 +89,7 @@ export function createTerrainMesh(terrain: Terrain, tex: GroundTextures, seed: n
         // Verge and forest floor.
         float lum = dot(fCol, vec3(0.4, 0.5, 0.1));
         vec3 grass = mix(vec3(0.045, 0.075, 0.02), vec3(0.12, 0.16, 0.05), nMid.a) * (0.5 + 4.0 * lum);
-        vec3 ground = mix(fCol, grass, clamp(grassy + (nMid.r - 0.5) * 0.6, 0.0, 1.0));
+        vec3 ground = mix(fCol, grass, 0.55 * clamp(grassy + (nMid.r - 0.5) * 0.6, 0.0, 1.0));
 
         float edge = smoothstep(1.7, 2.7, d + (nMid.g - 0.5) * 1.1 + (0.5 - gArm.r) * 0.5);
         vec3 col = mix(road, ground, edge);

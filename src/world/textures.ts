@@ -1,9 +1,9 @@
-import { CanvasTexture, DataTexture, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace, TextureLoader, UnsignedByteType, type Texture } from 'three';
+import { DataTexture, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace, TextureLoader, UnsignedByteType, type Texture } from 'three';
 import { makeRng } from '../core/rng';
 
 /**
  * Ground uses photo-scanned PBR sets from public/textures (see the README there).
- * Foliage and noise textures are generated procedurally at load.
+ * Foliage cards use cut-outs from real forest panoramas (public/photo, built by tools/build_photo_assets.py).
  * Swap these for photo-sourced atlases later without touching the geometry code.
  */
 
@@ -13,112 +13,22 @@ export const ATLAS_TILES = { leafA: 0, leafB: 1, pine: 2, grass: 3 } as const;
 export function tileUV(tile: number): [number, number, number, number] {
   const col = tile % 2;
   const row = Math.floor(tile / 2);
-  const m = 0.012;
+  const m = 0.004;
   return [col * 0.5 + m, 0.5 - row * 0.5 + m, col * 0.5 + 0.5 - m, 1 - row * 0.5 - m];
 }
 
-export function createFoliageAtlas(): CanvasTexture {
-  const S = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = S * 2;
-  const g = canvas.getContext('2d')!;
-  const rng = makeRng(1234);
-
-  const leafCluster = (ox: number, oy: number, hue: number, light: number) => {
-    g.save();
-    g.translate(ox + S / 2, oy + S / 2);
-    // A few twigs so the cluster reads as a branch rather than confetti.
-    g.strokeStyle = 'rgba(38,30,20,0.9)';
-    for (let i = 0; i < 7; i++) {
-      const a = rng() * Math.PI * 2;
-      g.lineWidth = 2 + rng() * 2.5;
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.quadraticCurveTo(Math.cos(a) * 90, Math.sin(a) * 90, Math.cos(a + 0.4) * 215, Math.sin(a + 0.4) * 215);
-      g.stroke();
-    }
-    const count = 520;
-    for (let i = 0; i < count; i++) {
-      const depth = i / count; // back (dark) to front (light)
-      const a = rng() * Math.PI * 2;
-      const r = Math.pow(rng(), 0.55) * S * 0.46;
-      const len = 26 + rng() * 30;
-      g.save();
-      g.translate(Math.cos(a) * r, Math.sin(a) * r);
-      g.rotate(rng() * Math.PI * 2);
-      const l = light * (0.42 + depth * 0.75) + (rng() - 0.5) * 6;
-      g.fillStyle = `hsl(${hue + (rng() - 0.5) * 30}, ${26 + rng() * 20}%, ${l}%)`;
-      g.beginPath();
-      g.moveTo(-len / 2, 0);
-      g.quadraticCurveTo(0, -len * 0.42, len / 2, 0);
-      g.quadraticCurveTo(0, len * 0.42, -len / 2, 0);
-      g.fill();
-      g.strokeStyle = `hsla(${hue}, 40%, ${l + 9}%, 0.6)`;
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(-len / 2, 0);
-      g.lineTo(len / 2, 0);
-      g.stroke();
-      g.restore();
-    }
-    g.restore();
-  };
-
-  const pineBough = (ox: number, oy: number) => {
-    g.save();
-    g.translate(ox + S / 2, oy + S / 2);
-    for (let b = 0; b < 22; b++) {
-      const a = rng() * Math.PI * 2;
-      const len = S * (0.24 + rng() * 0.2);
-      g.save();
-      g.rotate(a);
-      g.strokeStyle = 'rgb(46,34,22)';
-      g.lineWidth = 3.5;
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.lineTo(len, 0);
-      g.stroke();
-      for (let k = 0; k < 260; k++) {
-        const t = 0.12 + rng() * 0.88;
-        const nl = 12 + rng() * 15;
-        const side = rng() < 0.5 ? -1 : 1;
-        g.strokeStyle = `hsl(${105 + rng() * 35}, ${30 + rng() * 22}%, ${11 + rng() * 17}%)`;
-        g.lineWidth = 2.4;
-        g.beginPath();
-        g.moveTo(t * len, 0);
-        g.lineTo(t * len + nl * 0.55, side * nl * (0.4 + rng() * 0.6));
-        g.stroke();
-      }
-      g.restore();
-    }
-    g.restore();
-  };
-
-  const grassTuft = (ox: number, oy: number) => {
-    for (let i = 0; i < 150; i++) {
-      const depth = i / 150;
-      const bx = ox + S * (0.14 + rng() * 0.72);
-      const lean = (rng() - 0.5) * S * 0.42;
-      const h = S * (0.3 + rng() * 0.66);
-      g.strokeStyle = `hsl(${66 + rng() * 42}, ${28 + rng() * 22}%, ${11 + depth * 17 + rng() * 8}%)`;
-      g.lineWidth = 3 + rng() * 5;
-      g.lineCap = 'round';
-      g.beginPath();
-      g.moveTo(bx, oy + S);
-      g.quadraticCurveTo(bx + lean * 0.2, oy + S - h * 0.6, bx + lean, oy + S - h);
-      g.stroke();
-    }
-  };
-
-  leafCluster(0, 0, 108, 24);
-  leafCluster(S, 0, 88, 31);
-  pineBough(0, S);
-  grassTuft(S, S);
-
-  const tex = new CanvasTexture(canvas);
+export async function loadFoliageAtlas(): Promise<Texture> {
+  const tex = await new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}photo/foliage.webp`);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 4;
-  tex.minFilter = LinearMipmapLinearFilter;
+  return tex;
+}
+
+export async function loadBarkTexture(): Promise<Texture> {
+  const tex = await new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/bark_diff.jpg`);
+  tex.colorSpace = SRGBColorSpace;
+  tex.wrapS = tex.wrapT = RepeatWrapping;
+  tex.anisotropy = 4;
   return tex;
 }
 

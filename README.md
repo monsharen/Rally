@@ -21,22 +21,30 @@ npm run build      # typecheck + production bundle in dist/
 | --- | --- | --- |
 | Stage | `src/world/track.ts`, `terrain.ts` | Seeded closed spline, carved into a 1 km² heightmap (flat bed, banks, natural ground beyond). |
 | Physics | `src/vehicle/car.ts` | Rapier rigid body at 120 Hz with our own model on top: ray suspension with bump stops and anti-roll bars, combined-slip tyres tuned for loose surfaces, per-wheel spin, 4WD drivetrain with torque curve and sequential auto box, surface-dependent grip. |
-| Forest | `src/world/forest.ts`, `biome.ts` | Three biomes along the stage (broadleaf tunnel, tall pine stand, clearing). |
-| Ground | `src/world/terrainMesh.ts` | Road, ruts, puddles and verge are painted in the shader from distance-to-centreline, so visuals always match physics. |
-| Rendering | `src/main.ts`, `src/render/post.ts` | Overcast HDR lighting, ACES tone mapping, radial speed blur that leaves the car interior sharp. |
+| Photo forest | `src/world/photoWalls.ts`, `tools/build_photo_assets.py` | Real forest panoramas unrolled into true-scale strips and hung on ribbons at two depths each side of the road; sky keyed out in the shader. |
+| 3D verge | `src/world/forest.ts`, `biome.ts` | Photo cut-out weeds and bark-textured trunks in the first few metres, for real parallax and to hide the walls' bases. Three biomes (broadleaf, pine, clearing). |
+| Ground | `src/world/terrainMesh.ts` | Photo-scanned gravel, rut mud and forest floor layered in the shader by distance-to-centreline, with puddles reflecting the sky. |
+| Rendering | `src/main.ts`, `src/render/post.ts` | Overcast HDR lighting, ACES tone mapping, and a camera pass: lens distortion, chromatic aberration, speed blur, grain. The car interior stays sharp. |
 | Car visuals | `src/vehicle/carModel.ts` | Placeholder made of boxes — to be replaced with a real model. |
 
 ### Frame-rate tricks in use
 
-- Vegetation exists only in a corridor along the road; the dense front rows hide the emptiness behind.
-- Each ~40 m of forest is baked into two static meshes (cards + trunks): two draw calls, no per-instance work.
+- Almost all of the forest is photographs on a few hundred quads: one draw call per strip for the whole stage.
+- 3D plants exist only in the first few metres beside the road, baked into two static meshes per ~40 m.
 - Chunks are culled by distance and frustum; fog hides the cut-off.
-- Foliage is alpha-tested with alpha-to-coverage (no sorting, no blending), lit with a single up-facing normal.
+- Foliage is alpha-tested with alpha-to-coverage (no sorting, no blending).
 - No shadow maps — it's an overcast day; occlusion is baked into vertex colours and the ground shader.
 - The world renders to a target whose resolution scales automatically to hold 60 fps.
-- All textures are generated procedurally at load, so there is nothing to download.
+
+### Assets
+
+Everything photographic comes from [Poly Haven](https://polyhaven.com) (CC0): ground and bark scans in
+`public/textures`, and panorama-derived strips and cut-outs in `public/photo`. To rebuild the latter, download the
+tonemapped 8K JPGs of `lush_dirt_path`, `whipple_creek_regional_park_04`, `misty_pines` and `niederwihl_forest`
+into a folder and run `python3 tools/build_photo_assets.py <folder>` (needs numpy and Pillow).
 
 ## Not done yet
 
-Real car model and cockpit, photo-sourced foliage/ground textures, audio, co-driver/pacenotes, timing,
+Depth-aware panoramas (the walls are flat, so they smear at grazing angles far down the road and repeat every
+15–100 m), a continuous capture of one real road, real car model and cockpit, bloom, audio, co-driver/pacenotes, timing,
 dust and rain effects, wet-road reflections, manual gearbox, damage.
