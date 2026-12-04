@@ -12,6 +12,12 @@ npm run build      # typecheck + production bundle in dist/
 **Controls** — `W/S` or `↑/↓` throttle / brake (hold brake at a stop to reverse) · `A/D` or `←/→` steer ·
 `Space` handbrake · `C` cockpit / chase camera · `R` reset to the road · gamepads work (stick, triggers, A = handbrake).
 
+**Phone** — hold it sideways: press the right half of the screen to accelerate, the left half to brake (hold at a
+stop to reverse), and turn the phone like a steering wheel. `CAM` / `RESET` buttons are top right.
+
+**Deploy** — `.github/workflows/pages.yml` builds and publishes to GitHub Pages on every push
+(Settings → Pages → Source must be set to "GitHub Actions").
+
 **URL options** — `?seed=12` different stage · `?start=800` spawn further along · `?auto` autopilot ·
 `?splat=0` no Gaussian-splat section · `?splat=3072` denser splats ·
 `?chase` start in chase view · `?scale=1` fixed render scale (turns dynamic resolution off).

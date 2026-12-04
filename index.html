@@ -2,11 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Rally</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #0b0d0b; overflow: hidden; }
-      canvas#game { display: block; width: 100vw; height: 100vh; }
+      html, body { margin: 0; height: 100%; background: #0b0d0b; overflow: hidden; overscroll-behavior: none;
+        -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      canvas#game { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
       #hud {
         position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
         display: flex; align-items: center; gap: 14px; padding: 8px 16px;
@@ -24,6 +27,24 @@
         position: fixed; left: 14px; top: 12px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
         color: rgba(255,255,255,0.75); text-shadow: 0 1px 2px #000; pointer-events: none;
       }
+      #touch-ui { display: none; position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); gap: 10px; }
+      #touch-ui button, #start button {
+        font: 600 13px ui-monospace, Menlo, Consolas, monospace; color: #e8eef0; background: rgba(14, 22, 34, 0.7);
+        border: 1px solid rgba(160, 190, 220, 0.4); border-radius: 8px; padding: 10px 14px; touch-action: manipulation;
+      }
+      #start {
+        display: none; position: fixed; inset: 0; z-index: 5; background: rgba(8, 10, 9, 0.82); color: #dfe7e2;
+        flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center;
+        font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace; padding: 24px;
+      }
+      #start button { font-size: 18px; padding: 14px 34px; background: #2d6a3a; }
+      #rotate { display: none; color: #ffd24a; }
+      body.touch #help { display: none; }
+      body.touch #touch-ui { display: flex; }
+      body.touch #start { display: flex; }
+      body.touch.started #start { display: none; }
+      body.touch #hud { bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%) scale(0.85); transform-origin: bottom center; }
+      @media (orientation: portrait) { body.touch #rotate { display: block; } }
       #loading {
         position: fixed; inset: 0; display: grid; place-items: center; background: #0b0d0b;
         color: #cfd8d2; font: 14px ui-monospace, Menlo, Consolas, monospace;
@@ -40,6 +61,12 @@
     </div>
     <div id="help">
       W/S or ↑/↓ throttle / brake+reverse · A/D or ←/→ steer · Space handbrake · C camera · R reset · gamepad supported
+    </div>
+    <div id="touch-ui"><button id="btn-cam">CAM</button><button id="btn-reset">RESET</button></div>
+    <div id="start">
+      <div><b>RALLY</b><br />Hold the phone sideways like a steering wheel.<br />Right side of the screen: accelerate · Left side: brake / reverse<br />Tilt to steer.</div>
+      <div id="rotate">Rotate your phone to landscape.</div>
+      <button id="btn-start">START</button>
     </div>
     <div id="loading">Building stage…</div>
     <script type="module" src="/src/main.ts"></script>

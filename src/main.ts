@@ -18,7 +18,8 @@ const params = new URLSearchParams(location.search);
 const SEED = Number(params.get('seed') ?? 7);
 const AUTOPILOT = params.has('auto');
 /** Gaussian-splat section: on by default, ?splat=0 turns it off, ?splat=3072 sets panorama sampling width. */
-const SPLAT = params.get('splat') ?? '2048';
+const TOUCH = matchMedia('(pointer: coarse)').matches || params.has('touch');
+const SPLAT = params.get('splat') ?? (TOUCH ? '1536' : '2048');
 /** Fixed internal resolution scale (disables dynamic resolution), e.g. ?scale=1 */
 const FIXED_SCALE = params.has('scale') ? Number(params.get('scale')) : null;
 
@@ -86,6 +87,22 @@ async function boot() {
   const post = new PostFX(renderer, FIXED_SCALE);
   const hud = new Hud();
   const input = new Input();
+  if (TOUCH) {
+    document.body.classList.add('touch');
+    input.attachTouch(canvas);
+    document.getElementById('btn-cam')!.addEventListener('click', () => input.press('KeyC'));
+    document.getElementById('btn-reset')!.addEventListener('click', () => input.press('KeyR'));
+    document.getElementById('btn-start')!.addEventListener('click', async () => {
+      // Motion access has to be asked for inside a tap (iOS). Fullscreen + landscape lock where supported.
+      const tilt = await input.enableTilt();
+      document.documentElement.requestFullscreen?.().then(
+        () => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {}),
+        () => {},
+      );
+      document.body.classList.add('started');
+      if (!tilt) document.getElementById('help')!.textContent = 'Tilt sensor unavailable';
+    });
+  }
 
   const resize = () => {
     const w = window.innerWidth;
@@ -237,7 +254,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   if (import.meta.env.DEV) {
-    Object.assign(window, { rally: { car, track, terrain, forest, renderer, post, spawnAt, splats, splatCount } });
+    Object.assign(window, { rally: { car, track, terrain, forest, renderer, post, spawnAt, splats, splatCount, input } });
     console.info('forest', forest.stats, 'splats', splatCount, 'at', splats?.index);
   }
 }
