@@ -8,7 +8,8 @@ import { createForest } from './world/forest';
 import { addTrunkColliders, createPhysicsWorld, initPhysics, PHYSICS_DT } from './world/physicsWorld';
 import { smooth, Terrain } from './world/terrain';
 import { createTerrainMesh } from './world/terrainMesh';
-import { createFoliageAtlas, createNoiseTexture } from './world/textures';
+import { createFoliageAtlas, loadGroundTextures } from './world/textures';
+import { createSkyEnvironment } from './render/sky';
 import { createTrack } from './world/track';
 
 const params = new URLSearchParams(location.search);
@@ -46,14 +47,18 @@ async function boot() {
   const sky = new Color().setRGB(2.4, 2.5, 2.5);
   scene.background = sky;
   scene.fog = new FogExp2(new Color().setRGB(0.78, 0.86, 0.83), 0.0036);
-  const hemi = new HemisphereLight(0xe9f1f4, 0x39452c, 3.1);
+  const hemi = new HemisphereLight(0xe9f1f4, 0x39452c, 2.6);
   const sun = new DirectionalLight(0xfff6e8, 0.7);
   sun.position.set(0.3, 1, 0.2);
   hemi.layers.enableAll();
   sun.layers.enableAll();
   scene.add(hemi, sun);
 
-  scene.add(createTerrainMesh(terrain, createNoiseTexture(), SEED));
+  // Sky reflections (puddles, wet mud, car paint) come from a prefiltered overcast-sky environment.
+  scene.environment = createSkyEnvironment(renderer);
+  scene.environmentIntensity = 0.55;
+  const ground = await loadGroundTextures(renderer.capabilities.getMaxAnisotropy());
+  scene.add(createTerrainMesh(terrain, ground, SEED));
   const forest = createForest(track, terrain, createFoliageAtlas(), SEED);
   scene.add(forest.group);
   addTrunkColliders(world, forest.trunks);

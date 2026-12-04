@@ -1,13 +1,14 @@
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import type { GroundTextures } from './textures';
 import { Biome, biomeFrom, biomeValue } from './biome';
 import { smooth, type Terrain } from './terrain';
 
 /**
  * Terrain render mesh, split into chunks so three.js can frustum-cull it.
- * The road isn't separate geometry: the shader paints gravel, ruts, puddles and verge
- * from a per-vertex distance-to-centreline, so physics and visuals can never disagree.
+ * The road isn't separate geometry: the shader layers photo-scanned gravel, rut mud, puddles
+ * and verge from a per-vertex distance-to-centreline, so physics and visuals can never disagree.
  */
-export function createTerrainMesh(terrain: Terrain, noise: Texture, seed: number): Group {
+export function createTerrainMesh(terrain: Terrain, tex: GroundTextures, seed: number): Group {
   const group = new Group();
   const chunkCells = 64;
   const cn = chunkCells + 1;
@@ -25,43 +26,84 @@ export function createTerrainMesh(terrain: Terrain, noise: Texture, seed: number
   }
   const indexAttr = new BufferAttribute(index, 1);
 
-  const material = new MeshLambertMaterial();
+  const material = new MeshStandardMaterial({ roughness: 1, metalness: 0 });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uNoise = { value: noise };
+    Object.assign(shader.uniforms, {
+      uNoise: { value: tex.noise },
+      uGravelD: { value: tex.gravel.diff }, uGravelN: { value: tex.gravel.nor }, uGravelA: { value: tex.gravel.arm },
+      uMudD: { value: tex.mud.diff }, uMudN: { value: tex.mud.nor }, uMudA: { value: tex.mud.arm },
+      uForestD: { value: tex.forest.diff }, uForestN: { value: tex.forest.nor },
+    });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aGround;\nvarying vec3 vGround;\nvarying vec2 vXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;\nvXZ = position.xz;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 aGround;\nvarying vec3 vGround;\nvarying vec2 vXZ;\nvarying vec3 vGeoN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;\nvXZ = position.xz;\nvGeoN = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nvarying vec3 vGround;\nvarying vec2 vXZ;')
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform sampler2D uNoise, uGravelD, uGravelN, uGravelA, uMudD, uMudN, uMudA, uForestD, uForestN;
+        varying vec3 vGround;
+        varying vec2 vXZ;
+        varying vec3 vGeoN;
+        float gRough;
+        vec2 gNormal;`,
+      )
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
         float d = vGround.x;            // metres from road centreline
         float canopy = vGround.y;       // 0 open sky .. 1 under closed canopy
         float grassy = vGround.z;       // 0 leaf litter .. 1 grass
-        vec4 nFine = texture2D(uNoise, vXZ * 0.37);
         vec4 nMid = texture2D(uNoise, vXZ * 0.061);
         vec4 nWide = texture2D(uNoise, vXZ * 0.0113);
 
-        // Gravel: pale stones over compacted dirt, darker where the wheels run.
-        vec3 gravel = mix(vec3(0.30, 0.27, 0.235), vec3(0.50, 0.475, 0.44), smoothstep(0.35, 0.7, nFine.r));
-        gravel *= 0.9 + 0.2 * nMid.g;
-        float rut = smoothstep(0.52, 0.12, abs(d - 0.78 + (nWide.r - 0.5) * 0.5));
-        vec3 mud = mix(vec3(0.17, 0.135, 0.105), vec3(0.24, 0.20, 0.16), nFine.g);
-        vec3 road = mix(gravel, mud, rut * (0.45 + 0.5 * nMid.b));
-        // Standing water in the ruts: just a flat reflection of the overcast sky.
-        float puddle = rut * smoothstep(0.60, 0.66, nMid.r * 0.6 + nWide.g * 0.4);
-        road = mix(road, vec3(0.50, 0.53, 0.55), puddle * 0.85);
+        // Photo-scanned layers, world-projected at their real-world tile sizes.
+        vec2 uvG = vXZ / 3.0;
+        vec2 uvM = mat2(0.94, 0.34, -0.34, 0.94) * vXZ / 1.3;
+        vec2 uvF = vXZ / 2.35;
+        vec3 gCol = texture2D(uGravelD, uvG).rgb;
+        // A second, larger, rotated sample breaks up visible tiling down the road.
+        gCol = mix(gCol, texture2D(uGravelD, mat2(0.8, -0.6, 0.6, 0.8) * uvG * 0.23).rgb, 0.3);
+        vec3 gArm = texture2D(uGravelA, uvG).rgb;
+        vec2 gNor = texture2D(uGravelN, uvG).xy * 2.0 - 1.0;
+        vec3 mCol = texture2D(uMudD, uvM).rgb;
+        vec3 mArm = texture2D(uMudA, uvM).rgb;
+        vec2 mNor = texture2D(uMudN, uvM).xy * 2.0 - 1.0;
+        vec3 fCol = texture2D(uForestD, uvF).rgb;
+        vec2 fNor = texture2D(uForestN, uvF).xy * 2.0 - 1.0;
 
-        vec3 litter = mix(vec3(0.10, 0.085, 0.05), vec3(0.17, 0.15, 0.085), nFine.b);
-        vec3 grass = mix(vec3(0.05, 0.08, 0.025), vec3(0.11, 0.15, 0.05), nMid.a) * (0.8 + 0.4 * nFine.a);
-        vec3 ground = mix(litter, grass, clamp(grassy + (nMid.r - 0.5) * 0.6, 0.0, 1.0));
+        // Wheel ruts: churned wet mud, filling the crevices between stones first (AO as a height proxy).
+        float rut = smoothstep(0.6, 0.12, abs(d - 0.8 + (nWide.r - 0.5) * 0.5));
+        float mudW = smoothstep(0.3, 0.7, rut * (0.5 + 0.7 * nMid.b) + (0.6 - gArm.r) * 0.6);
+        vec3 road = mix(gCol * gArm.r, mCol * mArm.r, mudW);
+        float rough = mix(gArm.g * 0.85, mArm.g * 0.55, mudW);   // everything is damp today
+        vec2 nor = mix(gNor, mNor * 1.3, mudW);
+        road *= 0.82 + 0.36 * nWide.b;
 
-        float edge = smoothstep(1.75, 2.75, d + (nMid.g - 0.5) * 1.1 + (nFine.r - 0.5) * 0.3);
+        // Standing water where the ruts are deepest: dark, mirror-flat, reflects the sky.
+        float puddle = rut * smoothstep(0.55, 0.63, nMid.r * 0.6 + nWide.g * 0.4);
+        road = mix(road, road * 0.3, puddle);
+        rough = mix(rough, 0.03, puddle);
+        nor *= 1.0 - puddle;
+
+        // Verge and forest floor.
+        float lum = dot(fCol, vec3(0.4, 0.5, 0.1));
+        vec3 grass = mix(vec3(0.045, 0.075, 0.02), vec3(0.12, 0.16, 0.05), nMid.a) * (0.5 + 4.0 * lum);
+        vec3 ground = mix(fCol, grass, clamp(grassy + (nMid.r - 0.5) * 0.6, 0.0, 1.0));
+
+        float edge = smoothstep(1.7, 2.7, d + (nMid.g - 0.5) * 1.1 + (0.5 - gArm.r) * 0.5);
         vec3 col = mix(road, ground, edge);
-        col *= 1.0 - canopy * (0.22 + 0.45 * smoothstep(2.0, 8.0, d));
+        gRough = mix(rough, 0.95, edge);
+        gNormal = mix(nor, fNor, edge);
+        col *= 1.0 - canopy * (0.2 + 0.4 * smoothstep(2.0, 8.0, d));
         diffuseColor.rgb = col;
         `,
+      )
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        // Tangent frame is just world X/Z: the ground is close to flat and the textures are world-projected.
+        'normal = normalize(mat3(viewMatrix) * normalize(vGeoN + vec3(gNormal.x, 0.0, gNormal.y)));',
       );
   };
 

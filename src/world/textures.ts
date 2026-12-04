@@ -1,8 +1,9 @@
-import { CanvasTexture, DataTexture, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three';
+import { CanvasTexture, DataTexture, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace, TextureLoader, UnsignedByteType, type Texture } from 'three';
 import { makeRng } from '../core/rng';
 
 /**
- * All textures are generated procedurally at load: no asset pipeline yet.
+ * Ground uses photo-scanned PBR sets from public/textures (see the README there).
+ * Foliage and noise textures are generated procedurally at load.
  * Swap these for photo-sourced atlases later without touching the geometry code.
  */
 
@@ -163,4 +164,33 @@ export function createNoiseTexture(size = 256): DataTexture {
   tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
+}
+
+export interface GroundTextures {
+  noise: Texture;
+  gravel: { diff: Texture; nor: Texture; arm: Texture };
+  mud: { diff: Texture; nor: Texture; arm: Texture };
+  forest: { diff: Texture; nor: Texture };
+}
+
+export async function loadGroundTextures(anisotropy: number): Promise<GroundTextures> {
+  const loader = new TextureLoader();
+  const load = async (name: string, srgb: boolean) => {
+    const t = await loader.loadAsync(`${import.meta.env.BASE_URL}textures/${name}.jpg`);
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.anisotropy = anisotropy;
+    if (srgb) t.colorSpace = SRGBColorSpace;
+    return t;
+  };
+  const [gd, gn, ga, md, mn, ma, fd, fn] = await Promise.all([
+    load('gravel_diff', true), load('gravel_nor', false), load('gravel_arm', false),
+    load('mud_diff', true), load('mud_nor', false), load('mud_arm', false),
+    load('forest_diff', true), load('forest_nor', false),
+  ]);
+  return {
+    noise: createNoiseTexture(),
+    gravel: { diff: gd, nor: gn, arm: ga },
+    mud: { diff: md, nor: mn, arm: ma },
+    forest: { diff: fd, nor: fn },
+  };
 }
